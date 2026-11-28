@@ -28,8 +28,6 @@ async function updateDraft(
     const config = projectConfig();
     if (!ids.success || !config) throw new HttpError(404, "Session not found.");
     const { id, sessionId } = ids.data;
-    const session = await withProjectStore((store) => store.session(user.id, id, sessionId));
-    if (!session) throw new HttpError(404, "Session not found.");
     const body = await readJson(
       request,
       70 * 1024,
@@ -44,9 +42,10 @@ async function updateDraft(
     if (repo.private) throw new HttpError(403, "Draft editing requires a public project.");
     const conflict = () =>
       new HttpError(409, "The draft changed in another tab. Keep a copy of your edits and reload.");
-    const draft = await withProjectStore((store) => store.draft(user.id, id, sessionId));
-    if (!draft || draft.version !== version) throw conflict();
-    const read = (path: string) => sessionSource(client, repo.full_name, session.commitSha, path);
+    const draft = await withProjectStore((store) => store.workspace(user.id, id, sessionId));
+    if (!draft) throw new HttpError(404, "Session not found.");
+    if (draft.version !== version) throw conflict();
+    const read = (path: string) => sessionSource(client, repo.full_name, draft.commitSha, path);
     const overlay = draft.files.find((file) => file.path === path);
     const base = await read(path);
     const text = overlay ? overlay.text : (base?.text ?? null);

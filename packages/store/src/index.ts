@@ -164,4 +164,4 @@ export class JsonlRunStore implements RunStore {
 
 export { connectPostgres } from "./pg/client.js";
 export * as postgresSchema from "./pg/schema.js";
-export { PostgresRunStore, type StoredRun } from "./pg/store.js";
+export { PostgresRunStore, SessionBaseChangedError, type StoredRun } from "./pg/store.js";

@@ -135,7 +135,7 @@ as plain text. Disconnect removes the connection and keeps project records. A se
 uses its pinned commit and stores the project ID on the run. Submission rechecks the signed-in user's GitHub
 repository access. Private projects support file browsing.
 
-Named sessions belong to a project and retain their starting branch and commit. Each associated run adds a request
+Named sessions belong to a project and start from its pinned branch and commit. Each associated run adds a request
 and result to that session's history. The web API checks project ownership and GitHub access and serializes
 admission per owner. A partial unique index enforces one active run per session. Follow-ups save a bounded snapshot
 of recent completed tasks and their written results in the run spec. The executor passes those turns to the model
@@ -158,3 +158,7 @@ Text additions and deletions use the same versioned update. The runner reports r
 A draft can also store new text files and deletion markers. A same-folder rename saves its destination and
 removes or hides the source in one versioned update. Restoring a tracked deletion removes its marker and exposes
 the pinned file. Sandboxes apply both replacements and confined deletions before recording the run baseline.
+
+Source Control can fast-forward a session's base to its GitHub branch head. Pull compares the old and new content
+of every drafted path, then stores the chosen overlay, new base and incremented version in one update. Submission
+checks that the draft snapshot matches the selected ref. Earlier runs keep their own refs for checkout and patch review.

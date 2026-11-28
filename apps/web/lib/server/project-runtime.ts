@@ -18,6 +18,7 @@ export function projectConfig(): GitHubConfig | null {
 
 const demoSha = "0123456789abcdef0123456789abcdef01234567";
 const docsSha = "123456789abcdef0123456789abcdef012345678";
+const remoteSha = "3".repeat(40);
 const docsBranch = "feature/docs";
 const fixtureFetch: typeof fetch = async (input) => {
   const url = new URL(input instanceof Request ? input.url : input);
@@ -41,6 +42,29 @@ const fixtureFetch: typeof fetch = async (input) => {
         });
   if (path === `/repos/example/notes/branches/${encodeURIComponent(docsBranch)}`)
     return Response.json({ name: docsBranch, commit: { sha: docsSha } });
+  if (path === "/repos/example/notes/branches/main")
+    return Response.json({ name: "main", commit: { sha: remoteSha } });
+  if (path === `/repos/example/notes/compare/${demoSha}...${remoteSha}`)
+    return Response.json({ status: "ahead" });
+  if (path === "/repos/example/notes/contents" && url.searchParams.get("ref") === remoteSha)
+    return Response.json([
+      { name: "README.md", path: "README.md", type: "file" },
+      { name: "UPSTREAM.md", path: "UPSTREAM.md", type: "file" },
+    ]);
+  if (
+    path === "/repos/example/notes/contents/README.md" &&
+    url.searchParams.get("ref") === remoteSha
+  ) {
+    const text = Buffer.from("# GitHub update\n");
+    return Response.json({
+      name: "README.md",
+      path: "README.md",
+      type: "file",
+      size: text.length,
+      encoding: "base64",
+      content: text.toString("base64"),
+    });
+  }
   if (path === "/repos/example/notes/contents" && url.searchParams.get("ref") === docsSha)
     return Response.json([{ name: "GUIDE.md", path: "GUIDE.md", type: "file" }]);
   if (path === "/repos/example/notes/contents/GUIDE.md" && url.searchParams.get("ref") === docsSha)

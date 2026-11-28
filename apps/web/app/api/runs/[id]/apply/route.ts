@@ -1,6 +1,6 @@
 import { DraftPathSchema, DraftTextSchema, DraftVersionSchema, RunIdSchema } from "@nanogent/core";
 import { z } from "zod";
-import { parentPath } from "@/lib/projects";
+import { commitSha, parentPath } from "@/lib/projects";
 import { getSession } from "@/lib/server/auth";
 import {
   containsDraftCredential,
@@ -45,6 +45,8 @@ async function access(context: Context, needSnapshot: boolean) {
     const version = DraftVersionSchema.safeParse(run.draftVersion);
     if (!version.success)
       throw new HttpError(422, "The run does not have a supported draft version.");
+    const base = commitSha.safeParse(run.spec.repo.ref);
+    if (!base.success) throw new HttpError(422, "The run does not have a saved base commit.");
     const snapshot =
       needSnapshot && version.data > 0
         ? await backend.draft?.(user.id, id.data)
@@ -56,6 +58,7 @@ async function access(context: Context, needSnapshot: boolean) {
       sessionId: run.sessionId,
       patch: run.result.diff,
       version: version.data,
+      base: base.data,
       snapshot,
     };
   });
@@ -64,25 +67,31 @@ async function access(context: Context, needSnapshot: boolean) {
   if (!config) throw new HttpError(503, "GitHub connection is not configured.");
   const { client, repo } = await authorizedProject(user.id, projectId, config);
   if (repo.private) throw new HttpError(403, "Draft editing requires a public project.");
-  const [session, draft] = await withProjectStore((store) =>
-    Promise.all([
-      store.session(user.id, projectId, sessionId),
-      store.draft(user.id, projectId, sessionId),
-    ]),
-  );
-  if (!session || !draft) throw new HttpError(404, "Session not found.");
+  const draft = await withProjectStore((store) => store.workspace(user.id, projectId, sessionId));
+  if (!draft) throw new HttpError(404, "Session not found.");
   const sources = new Map<string, ReturnType<typeof sessionSource>>();
-  const read = (path: string) => {
-    const existing = sources.get(path);
+  const read = (ref: string, path: string) => {
+    const key = `${ref}:${path}`;
+    const existing = sources.get(key);
     if (existing) return existing;
-    const pending = sessionSource(client, repo.full_name, session.commitSha, path);
-    sources.set(path, pending);
+    const pending = sessionSource(client, repo.full_name, ref, path);
+    sources.set(key, pending);
     return pending;
   };
-  const original = async (path: string) => (await read(path))?.text ?? null;
+  const original = async (path: string) => (await read(result.base, path))?.text ?? null;
+  const currentOriginal =
+    result.base === draft.commitSha
+      ? undefined
+      : async (path: string) => {
+          const source = await read(draft.commitSha, path);
+          if (source && source.text === null)
+            throw new HttpError(422, "A patch path is no longer an editable file.");
+          return source?.text ?? null;
+        };
   const canCreate = async (path: string) =>
-    !(await read(path)) && !!(await read(parentPath(path)))?.entries;
-  return { ...result, owner: user.id, draft, original, canCreate };
+    !(await read(draft.commitSha, path)) &&
+    !!(await read(draft.commitSha, parentPath(path)))?.entries;
+  return { ...result, owner: user.id, draft, original, currentOriginal, canCreate };
 }
 
 function errorResponse(error: unknown) {
@@ -95,9 +104,9 @@ function errorResponse(error: unknown) {
 export async function POST(request: Request, context: Context) {
   try {
     requireSameOrigin(request);
-    const { owner, projectId, sessionId, patch, version, draft, original, canCreate } =
+    const { owner, projectId, sessionId, patch, version, draft, original, canCreate, base } =
       await access(context, false);
-    if (draft.version !== version) throw conflict();
+    if (draft.version !== version || draft.commitSha !== base) throw conflict();
     const edits = await patchDraft(patch, draft, original, canCreate);
     const saved = await withProjectStore((store) =>
       store.saveDraftFiles(owner, projectId, sessionId, version, edits),
@@ -111,9 +120,19 @@ export async function POST(request: Request, context: Context) {
 
 export async function GET(_request: Request, context: Context) {
   try {
-    const { patch, draft, original, snapshot, canCreate } = await access(context, true);
+    const { patch, draft, original, snapshot, canCreate, currentOriginal } = await access(
+      context,
+      true,
+    );
     if (!snapshot) throw conflict();
-    const files = await reviewDraftPatch(patch, snapshot, draft, original, canCreate);
+    const files = await reviewDraftPatch(
+      patch,
+      snapshot,
+      draft,
+      original,
+      canCreate,
+      currentOriginal,
+    );
     return Response.json(
       {
         version: draft.version,
@@ -135,8 +154,17 @@ export async function GET(_request: Request, context: Context) {
 export async function PATCH(request: Request, context: Context) {
   try {
     requireSameOrigin(request);
-    const { owner, projectId, sessionId, patch, draft, original, snapshot, canCreate } =
-      await access(context, true);
+    const {
+      owner,
+      projectId,
+      sessionId,
+      patch,
+      draft,
+      original,
+      snapshot,
+      canCreate,
+      currentOriginal,
+    } = await access(context, true);
     const input = choices.safeParse(
       await readJson(
         request,
@@ -147,9 +175,9 @@ export async function PATCH(request: Request, context: Context) {
     );
     if (!input.success) throw new HttpError(400, "Choose valid resolutions for the patch files.");
     if (!snapshot || draft.version !== input.data.version) throw conflict();
-    const review = (await reviewDraftPatch(patch, snapshot, draft, original, canCreate)).filter(
-      ({ status }) => status !== "applied",
-    );
+    const review = (
+      await reviewDraftPatch(patch, snapshot, draft, original, canCreate, currentOriginal)
+    ).filter(({ status }) => status !== "applied");
     const byPath = new Map(input.data.files.map((file) => [file.path, file]));
     if (
       byPath.size !== input.data.files.length ||
@@ -157,14 +185,18 @@ export async function PATCH(request: Request, context: Context) {
       review.some(({ path }) => !byPath.has(path))
     )
       throw new HttpError(400, "Choose a resolution for each pending file.");
-    const edits = review.flatMap(({ path, base, current, proposed }) => {
+    const edits: ReturnType<typeof draftPatchEdit>[] = [];
+    for (const { path, base, current, proposed } of review) {
       const resolution = byPath.get(path);
-      if (!resolution || resolution.choice === "keep") return [];
+      if (!resolution || resolution.choice === "keep") continue;
       const text = resolution.choice === "edit" ? resolution.text : proposed;
       if (text !== null && containsDraftCredential(text))
         throw new HttpError(422, "Remove credentials before saving the resolution.");
-      return text === current ? [] : [draftPatchEdit(path, text, base)];
-    });
+      if (text === current) continue;
+      if (text !== null && base === null && !(await canCreate(path)))
+        throw new HttpError(422, "The resolution needs an editable file in an existing folder.");
+      edits.push(draftPatchEdit(path, text, base));
+    }
     const saved = edits.length
       ? await withProjectStore((store) =>
           store.saveDraftFiles(owner, projectId, sessionId, draft.version, edits),

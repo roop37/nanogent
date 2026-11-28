@@ -13,7 +13,7 @@ type ReviewFile = {
   proposed: string | null;
   status: "clean" | "conflict" | "applied";
 };
-type Review = { version: number; files: ReviewFile[] };
+type Review = { version: number; files: ReviewFile[]; from?: string; to?: string };
 
 function FileText({ text }: { text: string | null }) {
   return (
@@ -27,10 +27,12 @@ export function DraftConflictReview({
   endpoint,
   close,
   onSaved,
+  pull = false,
 }: {
   endpoint: string;
   close: () => void;
   onSaved: (version: number, changed: boolean) => void;
+  pull?: boolean;
 }) {
   const [review, setReview] = useState<Review>();
   const [choices, setChoices] = useState(new Map<string, Choice>());
@@ -55,6 +57,9 @@ export function DraftConflictReview({
   }, [endpoint, reload]);
 
   const pending = review?.files.filter(({ status }) => status !== "applied") ?? [];
+  const title = pull ? "Review GitHub pull" : "Review draft conflict";
+  const incoming = pull ? "GitHub version" : "Run result";
+  const hasChanges = pull ? !!review?.to && review.from !== review.to : pending.length > 0;
   const choiceFor = (file: ReviewFile) =>
     choices.get(file.path) ?? (file.status === "clean" ? "run" : undefined);
   const mergedText = (file: ReviewFile) =>
@@ -66,23 +71,24 @@ export function DraftConflictReview({
       onOpenChange={(open) => {
         if (!open && !saving) close();
       }}
-      title="Review draft conflict"
-      description="Compare the current draft and the run result before saving."
+      title={title}
+      description={`Compare the current draft with the ${incoming.toLowerCase()} before saving.`}
       className="draft-conflict-dialog"
     >
       <form
         className="grid gap-4 p-4 sm:p-6"
         onSubmit={async (event) => {
           event.preventDefault();
-          if (saving || !review || pending.some((file) => !choiceFor(file))) return;
+          if (saving || !review || !hasChanges || pending.some((file) => !choiceFor(file))) return;
           setError("");
           setSaving(true);
           try {
             const response = await fetch(endpoint, {
-              method: "PATCH",
+              method: pull ? "POST" : "PATCH",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 version: review.version,
+                ...(pull && { from: review.from, to: review.to }),
                 files: pending.map((file) => {
                   const choice = choiceFor(file);
                   return {
@@ -103,9 +109,16 @@ export function DraftConflictReview({
           }
         }}
       >
-        <h2 className="pr-8 text-lg font-medium">Review draft conflict</h2>
+        <h2 className="pr-8 text-lg font-medium">{title}</h2>
         {review && (
           <p className="text-sm text-muted-foreground">Current draft version {review.version}</p>
+        )}
+        {pull && review && (
+          <p className="text-sm">
+            {hasChanges
+              ? `${review.from?.slice(0, 8)} → ${review.to?.slice(0, 8)}`
+              : "This session is up to date."}
+          </p>
         )}
         {!review && !error && <output>Loading file versions…</output>}
         {review?.files.map((file, index) => (
@@ -121,12 +134,14 @@ export function DraftConflictReview({
                     <FileText text={file.current} />
                   </section>
                   <section className="min-w-0">
-                    <h3 className="text-sm font-medium">Run result</h3>
+                    <h3 className="text-sm font-medium">{incoming}</h3>
                     <FileText text={file.proposed} />
                   </section>
                 </div>
                 <details className="text-sm">
-                  <summary className="cursor-pointer">File when the run started</summary>
+                  <summary className="cursor-pointer">
+                    {pull ? "Previous GitHub version" : "File when the run started"}
+                  </summary>
                   <FileText text={file.start} />
                 </details>
                 <label className="grid gap-1 text-sm" htmlFor={`draft-resolution-${index}`}>
@@ -144,7 +159,7 @@ export function DraftConflictReview({
                       Choose an action
                     </option>
                     <option value="keep">Keep current draft</option>
-                    <option value="run">Use run result</option>
+                    <option value="run">{pull ? "Use GitHub version" : "Use run result"}</option>
                     <option value="edit">Edit merged text</option>
                   </Select>
                 </label>
@@ -193,9 +208,9 @@ export function DraftConflictReview({
               Reload versions
             </Button>
           )}
-          {pending.length > 0 && (
+          {hasChanges && (
             <Button type="submit" disabled={saving || pending.some((file) => !choiceFor(file))}>
-              {saving ? "Saving…" : "Save resolution"}
+              {saving ? "Saving…" : pull ? "Pull changes" : "Save resolution"}
             </Button>
           )}
         </div>

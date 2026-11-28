@@ -202,7 +202,11 @@ describe.skipIf(!dockerAvailable)("web Postgres admission", () => {
     expect(await store.saveDraftFile(other, saved.id, named.id, edit)).toBeUndefined();
     expect(await store.saveDraftFile(...draftId, edit)).toBe(1);
     expect(await store.saveDraftFile(...draftId, edit)).toBeUndefined();
-    const initial = spec();
+    const sessionSpec = () => ({
+      ...spec(),
+      repo: { url: "https://github.com/example/calc", ref: named.commitSha },
+    });
+    const initial = sessionSpec();
     await backend.submit(initial, owner, saved.id, named.id);
     expect(
       await store.saveDraftFile(...draftId, { ...edit, version: 1, text: "Draft two\n" }),
@@ -227,12 +231,15 @@ describe.skipIf(!dockerAvailable)("web Postgres admission", () => {
       version: 2,
       files: [{ path: "README.md", text: "Draft two\n" }],
     });
-    await expect(backend.submit(spec(), owner, saved.id, named.id)).rejects.toThrow();
+    await expect(backend.submit(sessionSpec(), owner, saved.id, named.id)).rejects.toThrow();
     await expect(backend.submit(spec(), other, saved.id, named.id)).rejects.toThrow(
       "Session not found",
     );
     await backend.cancel(initial.id);
-    const next = { ...spec(), conversation: [{ task: "First task", answer: "First result." }] };
+    const next = {
+      ...sessionSpec(),
+      conversation: [{ task: "First task", answer: "First result." }],
+    };
     await backend.submit(next, owner, saved.id, named.id);
     expect(await backend.list(owner, saved.id, named.id)).toMatchObject([
       { spec: next, sessionId: named.id },
@@ -255,5 +262,24 @@ describe.skipIf(!dockerAvailable)("web Postgres admission", () => {
       version: 2,
       files: [{ path: "README.md", text: "Draft two\n" }],
     });
+    const incoming = "c".repeat(40);
+    expect(
+      await store.advanceDraft(other, saved.id, named.id, 3, named.commitSha, incoming, []),
+    ).toBeUndefined();
+    expect(
+      await store.advanceDraft(owner, saved.id, named.id, 2, named.commitSha, incoming, []),
+    ).toBeUndefined();
+    expect(
+      await store.advanceDraft(owner, saved.id, named.id, 3, named.commitSha, incoming, []),
+    ).toBe(4);
+    expect(await store.workspace(owner, saved.id, named.id)).toMatchObject({
+      version: 4,
+      commitSha: incoming,
+      files: [],
+    });
+    await expect(backend.submit(sessionSpec(), owner, saved.id, named.id)).rejects.toThrow(
+      "session base changed",
+    );
+    expect((await backend.get(owner, next.id))?.spec.repo.ref).toBe(named.commitSha);
   });
 });

@@ -13,6 +13,7 @@ type Connection = typeof schema.githubConnections.$inferSelect;
 type Access = { login: string; token: string };
 type DraftFileEdit = { path: string; text: string | null; deleted?: true };
 type DraftEdit = DraftFileEdit & { version: number };
+type WorkspaceDraft = DraftSnapshot & ProjectPin;
 
 function editDraft(draft: DraftSnapshot, edits: readonly DraftFileEdit[]) {
   const files = new Map(draft.files.map(({ path, text }) => [path, text]));
@@ -33,6 +34,16 @@ export interface ProjectStore {
   sessions(owner: string, projectId: string): Promise<ProjectSession[]>;
   session(owner: string, projectId: string, id: string): Promise<ProjectSession | undefined>;
   draft(owner: string, projectId: string, id: string): Promise<DraftSnapshot | undefined>;
+  workspace(owner: string, projectId: string, id: string): Promise<WorkspaceDraft | undefined>;
+  advanceDraft(
+    owner: string,
+    projectId: string,
+    id: string,
+    version: number,
+    from: string,
+    to: string,
+    files: DraftSnapshot["files"],
+  ): Promise<number | undefined>;
   saveDraftFile(
     owner: string,
     projectId: string,
@@ -107,6 +118,8 @@ export function createProjectStore(db: PostgresRunStore["db"]): ProjectStore {
   const draftFields = {
     version: schema.projectSessions.draftVersion,
     files: schema.projectSessions.draftFiles,
+    branch: schema.projectSessions.branch,
+    commitSha: schema.projectSessions.commitSha,
   };
   const readDraft = async (owner: string, projectId: string, id: string) =>
     (
@@ -175,7 +188,29 @@ export function createProjectStore(db: PostgresRunStore["db"]): ProjectStore {
           and(ownedProject(owner, projectId), eq(schema.projectSessions.id, id)),
         )
       )[0],
-    draft: readDraft,
+    workspace: readDraft,
+    draft: async (owner, projectId, id) => {
+      const data = await readDraft(owner, projectId, id);
+      return data && { version: data.version, files: data.files };
+    },
+    advanceDraft: async (owner, projectId, id, version, from, to, files) => {
+      const [row] = await db
+        .update(schema.projectSessions)
+        .set({
+          commitSha: to,
+          draftVersion: version + 1,
+          draftFiles: DraftFilesSchema.parse(files),
+        })
+        .where(
+          and(
+            ownedSession(owner, projectId, id),
+            eq(schema.projectSessions.draftVersion, version),
+            eq(schema.projectSessions.commitSha, from),
+          ),
+        )
+        .returning({ version: schema.projectSessions.draftVersion });
+      return row?.version;
+    },
     saveDraftFiles,
     saveDraftFile: (owner, projectId, id, edit) =>
       saveDraftFiles(owner, projectId, id, edit.version, [edit]),
@@ -292,6 +327,23 @@ function fakeProjectStore(): ProjectStore {
     session: async (owner, projectId, id) => findSession(owner, projectId, id),
     draft: async (owner, projectId, id) =>
       findSession(owner, projectId, id) ? (drafts.get(id) ?? { version: 0, files: [] }) : undefined,
+    workspace: async (owner, projectId, id) => {
+      const session = findSession(owner, projectId, id);
+      if (!session) return undefined;
+      return {
+        ...(drafts.get(id) ?? { version: 0, files: [] }),
+        branch: session.branch,
+        commitSha: session.commitSha,
+      };
+    },
+    advanceDraft: async (owner, projectId, id, version, from, to, files) => {
+      const session = findSession(owner, projectId, id);
+      if (!session || session.commitSha !== from || (drafts.get(id)?.version ?? 0) !== version)
+        return undefined;
+      drafts.set(id, { version: version + 1, files: DraftFilesSchema.parse(files) });
+      session.commitSha = to;
+      return version + 1;
+    },
     saveDraftFiles,
     saveDraftFile: (owner, projectId, id, edit) =>
       saveDraftFiles(owner, projectId, id, edit.version, [edit]),

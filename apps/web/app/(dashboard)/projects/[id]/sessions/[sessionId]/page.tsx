@@ -5,6 +5,7 @@ import { z } from "zod";
 import { DraftFileActions } from "@/components/draft-file-actions";
 import { SessionConversation } from "@/components/session-conversation";
 import { SessionFileEditor } from "@/components/session-file-editor";
+import { SessionSourceControl } from "@/components/session-source-control";
 import { parentPath, repositoryPath } from "@/lib/projects";
 import { pageUser } from "@/lib/server/auth";
 import { HttpError } from "@/lib/server/guard";
@@ -17,7 +18,7 @@ export default async function Page({
   searchParams,
 }: {
   params: Promise<{ id: string; sessionId: string }>;
-  searchParams: Promise<{ file?: string }>;
+  searchParams: Promise<{ file?: string; source?: string }>;
 }) {
   const user = await pageUser();
   const { id, sessionId } = await params;
@@ -26,19 +27,35 @@ export default async function Page({
     notFound();
   const session = await withProjectStore((store) => store.session(user.id, id, sessionId));
   if (!session) notFound();
-  const { file } = await searchParams;
+  const { file, source: sourceView } = await searchParams;
   const path = repositoryPath.safeParse(file ?? "");
   if (!path.success) notFound();
   try {
     const { repo, client } = await authorizedProject(user.id, id, config);
     const runs = await withBackend((backend) => backend.list(user.id, id, sessionId));
-    if (file !== undefined) {
-      const [source, draft] = await Promise.all([
-        sessionSource(client, repo.full_name, session.commitSha, path.data),
-        withProjectStore((store) => store.draft(user.id, id, sessionId)),
-      ]);
+    const sessionHref = `/projects/${id}/sessions/${sessionId}`;
+    if (sourceView === "1" && !repo.private) {
+      const draft = await withProjectStore((store) => store.workspace(user.id, id, sessionId));
       if (!draft) notFound();
-      const sessionHref = `/projects/${id}/sessions/${sessionId}`;
+      return (
+        <SessionConversation
+          session={{ ...session, commitSha: draft.commitSha }}
+          repo={repo.full_name}
+          canRun
+          initial={runs}
+          view="source"
+        >
+          <SessionSourceControl
+            href={sessionHref}
+            draft={{ version: draft.version, files: draft.files }}
+          />
+        </SessionConversation>
+      );
+    }
+    if (file !== undefined) {
+      const draft = await withProjectStore((store) => store.workspace(user.id, id, sessionId));
+      if (!draft) notFound();
+      const source = await sessionSource(client, repo.full_name, draft.commitSha, path.data);
       const endpoint = `/api${sessionHref}/draft`;
       const href = (value: string) => `${sessionHref}?${new URLSearchParams({ file: value })}`;
       const parent = parentPath(path.data);
@@ -68,7 +85,8 @@ export default async function Page({
         DraftTextSchema.safeParse(text).success;
       return (
         <SessionConversation
-          session={session}
+          session={{ ...session, commitSha: draft.commitSha }}
+          view="files"
           repo={repo.full_name}
           canRun={!repo.private}
           initial={runs}

@@ -21,6 +21,11 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "./schema.js";
 
 export type RunDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
+export class SessionBaseChangedError extends Error {
+  constructor() {
+    super("The session base changed before submission");
+  }
+}
 type Transaction = Parameters<Parameters<RunDatabase["transaction"]>[0]>[0];
 export interface StoredRun extends RunRecord {
   ownerId: string | null;
@@ -76,6 +81,7 @@ export class PostgresRunStore implements RunStore {
               .select({
                 version: schema.projectSessions.draftVersion,
                 files: schema.projectSessions.draftFiles,
+                commitSha: schema.projectSessions.commitSha,
               })
               .from(schema.projectSessions)
               .innerJoin(schema.projects, eq(schema.projects.id, schema.projectSessions.projectId))
@@ -88,7 +94,9 @@ export class PostgresRunStore implements RunStore {
               )
           : [];
       if (!session) throw new Error("Session not found");
-      if (session.version > 0) draft = DraftSnapshotSchema.parse(session);
+      if (valid.repo.ref !== session.commitSha) throw new SessionBaseChangedError();
+      if (session.version > 0)
+        draft = DraftSnapshotSchema.parse({ version: session.version, files: session.files });
     } else if (options.projectId) {
       const [project] = options.ownerId
         ? await this.db

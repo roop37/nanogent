@@ -303,6 +303,35 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   await expect(page.getByRole("textbox", { name: "README.md", exact: true })).toHaveValue(
     /pinned commit/,
   );
+  const local = "# Keep my draft during pull\n";
+  await page.getByRole("textbox", { name: "README.md", exact: true }).fill(local);
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByText(/Saved draft version/)).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Session views" })
+    .getByRole("link", { name: "Source Control", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Review pull", exact: true }).click();
+  const pull = page.getByRole("dialog", { name: "Review GitHub pull" });
+  await expect(pull.getByText(/GitHub update/)).toBeVisible();
+  await expect(pull.getByText(/Keep my draft during pull/)).toBeVisible();
+  const outdatedPull = await context.request.post(`/api${first}/pull`, {
+    data: { version: 0, from: pin.commitSha, to: "3".repeat(40), files: [] },
+  });
+  expect(outdatedPull.status()).toBe(409);
+  await pull.getByRole("combobox", { name: "Resolution", exact: true }).selectOption("keep");
+  await pull.getByRole("button", { name: "Pull changes", exact: true }).click();
+  await expect(page.getByText(/Pulled GitHub changes into draft version/)).toBeVisible();
+  await expect(page.getByText("main · 33333333")).toBeVisible();
+  await page.goto(filesPath);
+  await expect(page.getByRole("link", { name: "UPSTREAM.md", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: /README\.md/ }).click();
+  await expect(page.getByRole("textbox", { name: "README.md", exact: true })).toHaveValue(local);
+  const oldReview = await context.request.get(resolutionPath);
+  expect(oldReview.status()).toBe(200);
+  expect(await oldReview.json()).toMatchObject({
+    files: [{ path: "README.md", current: local, status: "conflict" }],
+  });
 
   await context.addCookies([
     { name: "nanogent-test-session", value: "empty", domain: "127.0.0.1", path: "/" },
@@ -311,6 +340,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   expect(foreign.status()).toBe(404);
   expect((await context.request.post(`/api/runs/${firstRunId}/apply`)).status()).toBe(404);
   expect((await context.request.get(resolutionPath)).status()).toBe(404);
+  expect((await context.request.get(`/api${first}/pull`)).status()).toBe(404);
   const foreignDraft = await context.request.put(`/api${first}/draft`, {
     data: { path: "README.md", text: "Foreign edit", version: 2 },
   });

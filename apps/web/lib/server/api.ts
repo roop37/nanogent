@@ -9,6 +9,7 @@ import {
   type RunSpec,
   RunSpecSchema,
 } from "@nanogent/core";
+import { SessionBaseChangedError } from "@nanogent/store";
 import { z } from "zod";
 import { active, type EventPage, type RunView } from "../types";
 import { HttpError, requireSameOrigin, requireUser, type Session } from "./guard";
@@ -165,7 +166,12 @@ export function createApi(deps: ApiDependencies) {
                   ? await backend.submit(submitted, user.id, projectId)
                   : await backend.submit(submitted, user.id);
               return { id };
-            } catch {
+            } catch (error) {
+              if (error instanceof SessionBaseChangedError)
+                throw new HttpError(
+                  409,
+                  "The session base changed. Reload the run form and submit again.",
+                );
               if (await backend.get(user.id, submitted.id))
                 return {
                   id: submitted.id,

@@ -150,6 +150,14 @@ export function github(access: string, fetcher: typeof fetch = fetch) {
       if (data.name !== selected) throw new HttpError(404, "GitHub branch is unavailable.");
       return data.commit.sha;
     },
+    async isAhead(name: string, base: string, target: string) {
+      const { data } = await get(
+        `${repoPath(name)}/compare/${commitSha.parse(base)}...${commitSha.parse(target)}`,
+        z.object({ status: z.enum(["ahead", "behind", "diverged", "identical"]) }),
+        { per_page: "1" },
+      );
+      return data.status === "ahead";
+    },
     async content(name: string, sha: string, path: string) {
       const suffix = repositoryPath.parse(path).split("/").map(encodeURIComponent).join("/");
       const { data } = await get(

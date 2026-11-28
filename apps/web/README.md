@@ -153,7 +153,7 @@ credentials and keeps the user's imported project entries. Rotating the token ke
 Choose **Change branch** on the project page to pin a branch's latest commit. File browsing and new sessions use
 the saved pin. Previously submitted runs keep their original commit.
 
-Open a public project and choose **New session** to name a conversation. It keeps its starting commit and shows
+Open a public project and choose **New session** to name a conversation. It starts from the project pin and shows
 the tasks and results of its runs. Reopen it from the project page or the header. A follow-up uses up to six recent
 completed replies within a shared character limit, and checks out a fresh copy of the session's saved commit.
 Use **New run** for an independent task against a project or a pasted public URL. Private projects support file
@@ -173,6 +173,10 @@ If the draft has advanced, choose **Review conflict**. Compare the current text 
 which to keep or edit the merged text before saving. New run patches can add, delete and rename text files within
 existing folders. The runner emits renames as a deletion and an addition. Binary patches remain downloadable.
 Update the runner to generate patches with these headers.
+
+Open **Source Control → Review pull** to preview the latest GitHub branch commit. Resolve overlapping text changes,
+then choose **Pull changes**. Pull advances the session base and preserves independent draft edits. A rewritten
+branch or an incompatible file on an edited path requires manual review.
 
 Use **New file** in an existing folder, or **Rename** and **Delete** when viewing an editable file.
 **Restore** on a tracked deletion brings back the pinned GitHub version. Renames move saved text within the

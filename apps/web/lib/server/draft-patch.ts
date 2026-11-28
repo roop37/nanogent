@@ -106,19 +106,21 @@ export async function reviewDraftPatch(
   draft: DraftSnapshot,
   original: (path: string) => Promise<string | null>,
   canCreate?: (path: string) => Promise<boolean>,
+  currentOriginal?: (path: string) => Promise<string | null>,
 ) {
   const files = parseTextPatch(patch);
   const snapshot = new Map(started.files.map(({ path, text }) => [path, text]));
   const saved = new Map(draft.files.map(({ path, text }) => [path, text]));
   return Promise.all(
     files.map(async ({ file, path, before, after, kind, emptyStructural }) => {
-      const base = await original(path);
+      const beforeBase = await original(path);
+      const base = currentOriginal ? await currentOriginal(path) : beforeBase;
       const conflict = () =>
         new HttpError(
           409,
           "The patch does not match the saved draft. Download it to review the differences.",
         );
-      const start = snapshot.has(path) ? (snapshot.get(path) ?? null) : base;
+      const start = snapshot.has(path) ? (snapshot.get(path) ?? null) : beforeBase;
       if (
         kind === "create"
           ? start !== null
@@ -134,7 +136,12 @@ export async function reviewDraftPatch(
         : applyPatch(start ?? "", file, { fuzzFactor: 0, autoConvertLineEndings: false });
       if (text === false || (kind === "delete" ? text !== "" : blobHash(text) !== after))
         throw conflict();
-      if (kind === "create" && base === null && !(await canCreate?.(path)))
+      if (
+        kind !== "delete" &&
+        base === null &&
+        (kind === "create" || currentOriginal) &&
+        !(await canCreate?.(path))
+      )
         throw new HttpError(
           422,
           "The patch creates a file outside an existing folder or over a non-text entry.",

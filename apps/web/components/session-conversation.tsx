@@ -14,12 +14,14 @@ export function SessionConversation({
   canRun,
   initial,
   children,
+  view,
 }: {
   session: ProjectSession;
   repo: string;
   canRun: boolean;
   initial: RunView[];
   children?: ReactNode;
+  view?: "files" | "source";
 }) {
   const { runs, openEditor } = useRuns();
   const { id, projectId, name, branch, commitSha } = session;
@@ -66,16 +68,25 @@ export function SessionConversation({
         aria-label="Session views"
         className="flex gap-4 border-b border-border pb-2 text-sm text-link"
       >
-        <Link href={sessionHref} prefetch={false} aria-current={children ? undefined : "page"}>
+        <Link href={sessionHref} prefetch={false} aria-current={view ? undefined : "page"}>
           Conversation
         </Link>
         <Link
           href={`${sessionHref}?file=`}
           prefetch={false}
-          aria-current={children ? "page" : undefined}
+          aria-current={view === "files" ? "page" : undefined}
         >
           Files
         </Link>
+        {canRun && (
+          <Link
+            href={`${sessionHref}?source=1`}
+            prefetch={false}
+            aria-current={view === "source" ? "page" : undefined}
+          >
+            Source Control
+          </Link>
+        )}
       </nav>
       {children ??
         (!history.length ? (

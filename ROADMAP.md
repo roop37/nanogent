@@ -15,6 +15,7 @@
 - Create, delete and rename UTF-8 files in an existing draft folder, and restore a deleted GitHub file.
 - Resolve text-patch conflicts in the browser by keeping the draft, using the run result or editing merged text.
 - Apply run patches that add or delete text files, including renames between existing folders.
+- Pull GitHub branch updates in Source Control, preserving session edits and reviewing overlapping text changes.
 
 **Next**
 - Finish hosted verification with a verified patch, reload, cancellation, account isolation and 10 concurrent runs.
@@ -23,7 +24,7 @@
 
 **Repository workspace**
 - Verify project branch selection on the deployed app.
-- Pull remote changes with conflict handling. Commit reviewed changes to a work branch, and require an explicit user
+- Commit reviewed changes to a work branch, and require an explicit user
   action to push it or open a PR. Keep GitHub credentials on the server.
 
 **Model providers**
