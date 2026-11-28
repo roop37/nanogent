@@ -43,6 +43,13 @@
       "when": 1795872312970,
       "tag": "0005_session_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795901799388,
+      "tag": "0006_prepared_commits",
+      "breakpoints": true
     }
   ]
 }

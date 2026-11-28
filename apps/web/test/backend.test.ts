@@ -1,5 +1,6 @@
 import { createRunId, DEFAULT_LIMITS, RunSpecSchema } from "@nanogent/core";
-import { connectPostgres } from "@nanogent/store";
+import { connectPostgres, postgresSchema } from "@nanogent/store";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dockerAvailable, startPostgres } from "../../../packages/store/test/postgres";
 import { createApi } from "../lib/server/api";
@@ -262,6 +263,26 @@ describe.skipIf(!dockerAvailable)("web Postgres admission", () => {
       version: 2,
       files: [{ path: "README.md", text: "Draft two\n" }],
     });
+    const toPrepare = {
+      version: 3,
+      base: named.commitSha,
+      message: "Update the guide",
+      paths: ["GUIDE.md"],
+    };
+    expect(await store.prepareCommit(other, saved.id, named.id, toPrepare)).toBeUndefined();
+    const [prepared, retry] = await Promise.all([
+      store.prepareCommit(...draftId, toPrepare),
+      store.prepareCommit(...draftId, toPrepare),
+    ]);
+    if (!prepared) throw new Error("Expected a prepared commit");
+    expect(retry).toEqual(prepared);
+    expect(prepared).toMatchObject({
+      baseCommit: named.commitSha,
+      workBranch: `nanogent/${named.id}`,
+      fileCount: 1,
+    });
+    expect(await store.preparedCommits(...draftId)).toEqual([prepared]);
+    expect(await store.preparedCommits(other, saved.id, named.id)).toEqual([]);
     const incoming = "c".repeat(40);
     expect(
       await store.advanceDraft(other, saved.id, named.id, 3, named.commitSha, incoming, []),
@@ -277,6 +298,15 @@ describe.skipIf(!dockerAvailable)("web Postgres admission", () => {
       commitSha: incoming,
       files: [],
     });
+    expect(
+      await store.prepareCommit(...draftId, { ...toPrepare, message: "Old draft" }),
+    ).toBeUndefined();
+    expect(await store.prepareCommit(...draftId, toPrepare)).toEqual(prepared);
+    const [archived] = await pg.db
+      .select()
+      .from(postgresSchema.preparedCommits)
+      .where(eq(postgresSchema.preparedCommits.id, prepared.id));
+    expect(archived?.files).toEqual([{ path: "GUIDE.md", text: "Draft two\n" }]);
     await expect(backend.submit(sessionSpec(), owner, saved.id, named.id)).rejects.toThrow(
       "session base changed",
     );

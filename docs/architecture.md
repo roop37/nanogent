@@ -162,3 +162,7 @@ the pinned file. Sandboxes apply both replacements and confined deletions before
 Source Control can fast-forward a session's base to its GitHub branch head. Pull compares the old and new content
 of every drafted path, then stores the chosen overlay, new base and incremented version in one update. Submission
 checks that the draft snapshot matches the selected ref. Earlier runs keep their own refs for checkout and patch review.
+
+Commit preparation freezes selected draft files, the message, the base branch and commit, and the session's work
+branch name. A Postgres row lock checks the reviewed version while saving the snapshot. Repeating the same
+preparation returns the same record. Preparing a commit performs GitHub reads and writes the snapshot to Postgres.

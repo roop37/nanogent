@@ -332,6 +332,29 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   expect(await oldReview.json()).toMatchObject({
     files: [{ path: "README.md", current: local, status: "conflict" }],
   });
+  const commitEndpoint = `/api${first}/commits`;
+  await page
+    .getByRole("navigation", { name: "Session views" })
+    .getByRole("link", { name: "Source Control", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Review commit", exact: true }).click();
+  const commitReview = page.getByRole("dialog", { name: "Review commit" });
+  const reviewedFile = commitReview.getByRole("group", { name: "README.md", exact: true });
+  await reviewedFile.getByText("View diff", { exact: true }).click();
+  await expect(reviewedFile.getByText(/\+# Keep my draft during pull/)).toBeVisible();
+  await reviewedFile.getByRole("checkbox").check();
+  const staleCommit = await context.request.post(commitEndpoint, {
+    data: { base: pin.commitSha, version: 0, paths: ["README.md"], message: "Stale commit" },
+  });
+  expect(staleCommit.status()).toBe(409);
+  await commitReview
+    .getByRole("textbox", { name: "Commit message", exact: true })
+    .fill("Keep documentation updates");
+  await commitReview.getByRole("button", { name: "Prepare commit", exact: true }).click();
+  const prepared = page.getByRole("region", { name: "Prepared commits" });
+  await expect(prepared.getByText("Keep documentation updates")).toBeVisible({ timeout: 15_000 });
+  await page.reload();
+  await expect(prepared.getByText(/33333333.*1 file/)).toBeVisible();
 
   await context.addCookies([
     { name: "nanogent-test-session", value: "empty", domain: "127.0.0.1", path: "/" },
@@ -341,6 +364,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   expect((await context.request.post(`/api/runs/${firstRunId}/apply`)).status()).toBe(404);
   expect((await context.request.get(resolutionPath)).status()).toBe(404);
   expect((await context.request.get(`/api${first}/pull`)).status()).toBe(404);
+  expect((await context.request.get(commitEndpoint)).status()).toBe(404);
   const foreignDraft = await context.request.put(`/api${first}/draft`, {
     data: { path: "README.md", text: "Foreign edit", version: 2 },
   });

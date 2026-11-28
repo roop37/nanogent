@@ -1,9 +1,10 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { DraftFilesSchema, type DraftSnapshot } from "@nanogent/core";
 import { type PostgresRunStore, postgresSchema as schema } from "@nanogent/store";
 import { and, asc, desc, eq, exists, sql } from "drizzle-orm";
 import type { Project, ProjectInput, ProjectPin, ProjectSession } from "../projects";
+import { type PrepareCommit, type PreparedCommit, sessionWorkBranch } from "../workspace-commit";
 import { withWebDatabase } from "./db";
 import { credentialsSchema, exchangeGitHub, type GitHubConfig, seal, unseal } from "./github-auth";
 import { HttpError } from "./guard";
@@ -14,6 +15,58 @@ type Access = { login: string; token: string };
 type DraftFileEdit = { path: string; text: string | null; deleted?: true };
 type DraftEdit = DraftFileEdit & { version: number };
 type WorkspaceDraft = DraftSnapshot & ProjectPin;
+type CommitRow = typeof schema.preparedCommits.$inferInsert;
+
+function commitIdentity(owner: string, sessionId: string, request: PrepareCommit) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        owner,
+        sessionId,
+        request.version,
+        request.base,
+        request.message,
+        request.paths.toSorted(),
+      ]),
+    )
+    .digest("hex");
+}
+
+function commitRow(
+  owner: string,
+  sessionId: string,
+  draft: WorkspaceDraft,
+  request: PrepareCommit,
+  id: string,
+): CommitRow | undefined {
+  if (request.base !== draft.commitSha || request.version !== draft.version) return undefined;
+  const files = draft.files.filter(({ path }) => request.paths.includes(path));
+  if (!files.length || files.length !== request.paths.length) return undefined;
+  return {
+    id,
+    ownerId: owner,
+    sessionId,
+    baseBranch: draft.branch,
+    baseCommit: draft.commitSha,
+    workBranch: sessionWorkBranch(sessionId),
+    draftVersion: draft.version,
+    message: request.message,
+    files,
+  };
+}
+
+function summarizeCommit(row: CommitRow): PreparedCommit {
+  const { id, baseBranch, baseCommit, workBranch, draftVersion, message } = row;
+  return {
+    id,
+    baseBranch,
+    baseCommit,
+    workBranch,
+    draftVersion,
+    message,
+    fileCount: row.files.length,
+  };
+}
 
 function editDraft(draft: DraftSnapshot, edits: readonly DraftFileEdit[]) {
   const files = new Map(draft.files.map(({ path, text }) => [path, text]));
@@ -35,6 +88,13 @@ export interface ProjectStore {
   session(owner: string, projectId: string, id: string): Promise<ProjectSession | undefined>;
   draft(owner: string, projectId: string, id: string): Promise<DraftSnapshot | undefined>;
   workspace(owner: string, projectId: string, id: string): Promise<WorkspaceDraft | undefined>;
+  preparedCommits(owner: string, projectId: string, id: string): Promise<PreparedCommit[]>;
+  prepareCommit(
+    owner: string,
+    projectId: string,
+    id: string,
+    request: PrepareCommit,
+  ): Promise<PreparedCommit | undefined>;
   advanceDraft(
     owner: string,
     projectId: string,
@@ -189,6 +249,44 @@ export function createProjectStore(db: PostgresRunStore["db"]): ProjectStore {
         )
       )[0],
     workspace: readDraft,
+    preparedCommits: (owner, projectId, id) =>
+      db
+        .select({
+          id: schema.preparedCommits.id,
+          baseBranch: schema.preparedCommits.baseBranch,
+          baseCommit: schema.preparedCommits.baseCommit,
+          workBranch: schema.preparedCommits.workBranch,
+          draftVersion: schema.preparedCommits.draftVersion,
+          message: schema.preparedCommits.message,
+          fileCount: sql<number>`jsonb_array_length(${schema.preparedCommits.files})`,
+        })
+        .from(schema.preparedCommits)
+        .innerJoin(
+          schema.projectSessions,
+          eq(schema.preparedCommits.sessionId, schema.projectSessions.id),
+        )
+        .where(and(ownedSession(owner, projectId, id), eq(schema.preparedCommits.ownerId, owner)))
+        .orderBy(desc(schema.preparedCommits.createdAt), desc(schema.preparedCommits.id))
+        .limit(20),
+    prepareCommit: (owner, projectId, sessionId, request) =>
+      db.transaction(async (tx) => {
+        const [draft] = await tx
+          .select(draftFields)
+          .from(schema.projectSessions)
+          .where(ownedSession(owner, projectId, sessionId))
+          .for("update");
+        if (!draft) return undefined;
+        const id = commitIdentity(owner, sessionId, request);
+        const [prior] = await tx
+          .select()
+          .from(schema.preparedCommits)
+          .where(eq(schema.preparedCommits.id, id));
+        if (prior) return summarizeCommit(prior);
+        const row = commitRow(owner, sessionId, draft, request, id);
+        if (!row) return undefined;
+        await tx.insert(schema.preparedCommits).values(row);
+        return summarizeCommit(row);
+      }),
     draft: async (owner, projectId, id) => {
       const data = await readDraft(owner, projectId, id);
       return data && { version: data.version, files: data.files };
@@ -267,16 +365,19 @@ const testState = globalThis as typeof globalThis & {
   nanogentProjects?: Map<string, Project[]>;
   nanogentProjectSessions?: Map<string, ProjectSession[]>;
   nanogentSessionDrafts?: Map<string, DraftSnapshot>;
+  nanogentPreparedCommits?: Map<string, CommitRow>;
   nanogentProjectDisconnected?: Set<string>;
 };
 function fakeProjectStore(): ProjectStore {
   testState.nanogentProjects ??= new Map();
   testState.nanogentProjectSessions ??= new Map();
   testState.nanogentSessionDrafts ??= new Map();
+  testState.nanogentPreparedCommits ??= new Map();
   testState.nanogentProjectDisconnected ??= new Set();
   const projects = testState.nanogentProjects;
   const sessions = testState.nanogentProjectSessions;
   const drafts = testState.nanogentSessionDrafts;
+  const commits = testState.nanogentPreparedCommits;
   const disconnected = testState.nanogentProjectDisconnected;
   const findSession = (owner: string, projectId: string, id: string) =>
     projects.get(owner)?.some((project) => project.id === projectId)
@@ -335,6 +436,26 @@ function fakeProjectStore(): ProjectStore {
         branch: session.branch,
         commitSha: session.commitSha,
       };
+    },
+    preparedCommits: async (owner, projectId, id) =>
+      findSession(owner, projectId, id)
+        ? [...commits.values()]
+            .filter((row) => row.sessionId === id && row.ownerId === owner)
+            .reverse()
+            .slice(0, 20)
+            .map(summarizeCommit)
+        : [],
+    prepareCommit: async (owner, projectId, sessionId, request) => {
+      const session = findSession(owner, projectId, sessionId);
+      if (!session) return undefined;
+      const id = commitIdentity(owner, sessionId, request);
+      const prior = commits.get(id);
+      if (prior) return summarizeCommit(prior);
+      const draft = drafts.get(sessionId) ?? { version: 0, files: [] };
+      const row = commitRow(owner, sessionId, { ...draft, ...session }, request, id);
+      if (!row) return undefined;
+      commits.set(id, row);
+      return summarizeCommit(row);
     },
     advanceDraft: async (owner, projectId, id, version, from, to, files) => {
       const session = findSession(owner, projectId, id);

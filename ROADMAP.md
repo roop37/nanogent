@@ -16,6 +16,7 @@
 - Resolve text-patch conflicts in the browser by keeping the draft, using the run result or editing merged text.
 - Apply run patches that add or delete text files, including renames between existing folders.
 - Pull GitHub branch updates in Source Control, preserving session edits and reviewing overlapping text changes.
+- Review diffs and save the selected changes, message and base as a prepared work-branch commit.
 
 **Next**
 - Finish hosted verification with a verified patch, reload, cancellation, account isolation and 10 concurrent runs.
@@ -24,8 +25,8 @@
 
 **Repository workspace**
 - Verify project branch selection on the deployed app.
-- Commit reviewed changes to a work branch, and require an explicit user
-  action to push it or open a PR. Keep GitHub credentials on the server.
+- Turn a prepared commit into a Git commit and publish it to the work branch on an explicit push. Add explicit
+  PR creation and keep GitHub credentials on the server.
 
 **Model providers**
 - Add a second provider with the same tool, verification and budget contracts. Validate it on the eval suite before

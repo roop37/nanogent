@@ -98,3 +98,22 @@ export const projectSessions = pgTable(
   },
   (table) => [index("project_sessions_project_created_idx").on(table.projectId, table.createdAt)],
 );
+
+export const preparedCommits = pgTable(
+  "prepared_commits",
+  {
+    id: text("id").primaryKey(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => projectSessions.id, { onDelete: "cascade" }),
+    ownerId: uuid("owner_id").notNull(),
+    baseBranch: text("base_branch").notNull(),
+    baseCommit: text("base_commit").notNull(),
+    workBranch: text("work_branch").notNull(),
+    draftVersion: integer("draft_version").notNull(),
+    message: text("message").notNull(),
+    files: jsonb("files").$type<DraftSnapshot["files"]>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("prepared_commits_session_created_idx").on(table.sessionId, table.createdAt)],
+);

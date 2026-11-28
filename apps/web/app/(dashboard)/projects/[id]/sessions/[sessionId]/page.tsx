@@ -35,7 +35,12 @@ export default async function Page({
     const runs = await withBackend((backend) => backend.list(user.id, id, sessionId));
     const sessionHref = `/projects/${id}/sessions/${sessionId}`;
     if (sourceView === "1" && !repo.private) {
-      const draft = await withProjectStore((store) => store.workspace(user.id, id, sessionId));
+      const [draft, commits] = await withProjectStore((store) =>
+        Promise.all([
+          store.workspace(user.id, id, sessionId),
+          store.preparedCommits(user.id, id, sessionId),
+        ]),
+      );
       if (!draft) notFound();
       return (
         <SessionConversation
@@ -47,7 +52,8 @@ export default async function Page({
         >
           <SessionSourceControl
             href={sessionHref}
-            draft={{ version: draft.version, files: draft.files }}
+            files={draft.files.map(({ path, text }) => ({ path, deleted: text === null }))}
+            commits={commits}
           />
         </SessionConversation>
       );

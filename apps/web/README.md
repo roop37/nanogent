@@ -178,6 +178,10 @@ Open **Source Control → Review pull** to preview the latest GitHub branch comm
 then choose **Pull changes**. Pull advances the session base and preserves independent draft edits. A rewritten
 branch or an incompatible file on an edited path requires manual review.
 
+Open **Source Control → Review commit** to inspect file diffs, select the changes to include, and enter a commit
+message. **Prepare commit** saves an immutable snapshot for the session work branch in Nanogent. Publishing
+that snapshot to GitHub is a separate step. Apply migration `0006_prepared_commits` before deploying the dashboard.
+
 Use **New file** in an existing folder, or **Rename** and **Delete** when viewing an editable file.
 **Restore** on a tracked deletion brings back the pinned GitHub version. Renames move saved text within the
 same folder. The runner creates the destination as a regular file.
