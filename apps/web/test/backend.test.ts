@@ -311,5 +311,16 @@ describe.skipIf(!dockerAvailable)("web Postgres admission", () => {
       "session base changed",
     );
     expect((await backend.get(owner, next.id))?.spec.repo.ref).toBe(named.commitSha);
+    const pushed = "e".repeat(40);
+    await store.withWorkBranchLock(...draftId, async () => {
+      await expect(store.withWorkBranchLock(...draftId, async () => {})).rejects.toMatchObject({
+        status: 409,
+      });
+      expect(await store.reservePush(other, named.id, prepared.id, pushed, null)).toBe(false);
+      expect(await store.reservePush(owner, named.id, prepared.id, pushed, null)).toBe(true);
+      expect(await store.recordPush(owner, named.id, prepared.id, pushed)).toBe(true);
+    });
+    expect(await store.preparedCommits(...draftId)).toEqual([{ ...prepared, pushedSha: pushed }]);
+    expect((await store.pushDetails(owner, named.id, prepared.id)).latest?.pushSha).toBe(pushed);
   });
 });

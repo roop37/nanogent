@@ -19,10 +19,35 @@ export function projectConfig(): GitHubConfig | null {
 const demoSha = "0123456789abcdef0123456789abcdef01234567";
 const docsSha = "123456789abcdef0123456789abcdef012345678";
 const remoteSha = "3".repeat(40);
+const fixtureRefs = globalThis as typeof globalThis & { nanogentFixtureRefs?: Map<string, string> };
 const docsBranch = "feature/docs";
-const fixtureFetch: typeof fetch = async (input) => {
+const fixtureFetch: typeof fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
   const path = url.pathname;
+  if (path === "/user") return Response.json({ id: 7, login: "example" });
+  if (path === `/repos/example/notes/git/commits/${remoteSha}`)
+    return Response.json({ tree: { sha: "4".repeat(40) } });
+  if (path === `/repos/example/notes/git/trees/${"4".repeat(40)}`)
+    return Response.json({
+      truncated: false,
+      tree: [{ path: "README.md", mode: "100644", type: "blob", sha: "5".repeat(40) }],
+    });
+  if (path === "/repos/example/notes/git/trees" && init?.method === "POST")
+    return Response.json({ sha: "6".repeat(40) }, { status: 201 });
+  if (path === "/repos/example/notes/git/commits" && init?.method === "POST")
+    return Response.json({ sha: "7".repeat(40) }, { status: 201 });
+  if (path === "/repos/example/notes/git/refs" && init?.method === "POST") {
+    const { ref, sha } = JSON.parse(String(init.body));
+    fixtureRefs.nanogentFixtureRefs ??= new Map();
+    if (fixtureRefs.nanogentFixtureRefs.has(ref)) return Response.json({}, { status: 422 });
+    fixtureRefs.nanogentFixtureRefs.set(ref, sha);
+    return Response.json({ ref, object: { sha } }, { status: 201 });
+  }
+  if (path.startsWith("/repos/example/notes/git/ref/heads/")) {
+    const ref = path.replace("/repos/example/notes/git/ref/", "refs/");
+    const sha = fixtureRefs.nanogentFixtureRefs?.get(ref);
+    return sha ? Response.json({ ref, object: { sha } }) : Response.json({}, { status: 404 });
+  }
   if (path === "/user/installations")
     return Response.json({ installations: [{ id: 7, account: { login: "example" } }] });
   if (path === "/user/installations/7/repositories")

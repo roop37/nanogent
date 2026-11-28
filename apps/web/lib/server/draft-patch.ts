@@ -14,7 +14,7 @@ export function containsDraftCredential(text: string) {
   return redact(text) !== text || /postgres(?:ql)?:\/\/[^\s@]*:[^\s@]+@/i.test(text);
 }
 
-function blobHash(text: string) {
+export function blobHash(text: string) {
   return createHash("sha1")
     .update(`blob ${Buffer.byteLength(text)}\0`)
     .update(text)

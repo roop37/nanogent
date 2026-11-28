@@ -31,6 +31,7 @@ export type PreparedCommit = {
   draftVersion: number;
   message: string;
   fileCount: number;
+  pushedSha?: string;
 };
 
 export type CommitPreview = {

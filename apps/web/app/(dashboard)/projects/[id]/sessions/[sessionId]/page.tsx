@@ -54,6 +54,7 @@ export default async function Page({
             href={sessionHref}
             files={draft.files.map(({ path, text }) => ({ path, deleted: text === null }))}
             commits={commits}
+            repository={repo.full_name}
           />
         </SessionConversation>
       );

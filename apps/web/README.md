@@ -182,6 +182,11 @@ Open **Source Control → Review commit** to inspect file diffs, select the chan
 message. **Prepare commit** saves an immutable snapshot for the session work branch in Nanogent. Publishing
 that snapshot to GitHub is a separate step. Apply migration `0006_prepared_commits` before deploying the dashboard.
 
+Use **Push → Push to GitHub** on a prepared commit to publish it to its work branch. Apply migration
+`0007_work_branch_push` before deploying. Push requires the GitHub App and the installation to have **Contents:
+Read and write**. The signed-in GitHub user also needs repository write access. An administrator may need to
+approve the permission change on an existing installation.
+
 Use **New file** in an existing folder, or **Rename** and **Delete** when viewing an editable file.
 **Restore** on a tracked deletion brings back the pinned GitHub version. Renames move saved text within the
 same folder. The runner creates the destination as a regular file.

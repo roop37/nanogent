@@ -166,3 +166,8 @@ checks that the draft snapshot matches the selected ref. Earlier runs keep their
 Commit preparation freezes selected draft files, the message, the base branch and commit, and the session's work
 branch name. A Postgres row lock checks the reviewed version while saving the snapshot. Repeating the same
 preparation returns the same record. Preparing a commit performs GitHub reads and writes the snapshot to Postgres.
+
+Push takes a session-scoped advisory lock, checks the current base and work refs, and creates a Git tree and commit
+from the prepared selection. The app saves the intended commit SHA and expected work ref before creating or
+fast-forwarding that ref. If the response is interrupted, a retry checks the work ref and records a confirmed push.
+GitHub enforces repository permissions and branch rules.

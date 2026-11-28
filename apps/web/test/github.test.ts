@@ -11,6 +11,20 @@ import {
   verifyGitHubState,
 } from "../lib/server/github-auth";
 
+it("updates a work branch without forcing it", async () => {
+  const sha = "a".repeat(40);
+  const client = github("fixture_access", async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    expect(url.pathname).toBe("/repos/example/notes/git/refs/heads/nanogent/session");
+    expect(init?.method).toBe("PATCH");
+    expect(JSON.parse(String(init?.body))).toEqual({ sha, force: false });
+    return Response.json({ ref: "refs/heads/nanogent/session", object: { sha } });
+  });
+  await expect(
+    client.publishRef("example/notes", "nanogent/session", sha, true),
+  ).resolves.toBeUndefined();
+});
+
 const config: GitHubConfig = {
   slug: "nanogent-test",
   origin: "https://example.invalid",

@@ -355,6 +355,17 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   await expect(prepared.getByText("Keep documentation updates")).toBeVisible({ timeout: 15_000 });
   await page.reload();
   await expect(prepared.getByText(/33333333.*1 file/)).toBeVisible();
+  await prepared.getByRole("button", { name: "Push", exact: true }).click();
+  const push = page.getByRole("dialog", { name: "Push prepared commit" });
+  await expect(push.getByText(/Publish 1 file to example\/notes/)).toBeVisible();
+  await push.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(prepared.getByRole("link", { name: /View on GitHub/ })).toHaveCount(0);
+  await prepared.getByRole("button", { name: "Push", exact: true }).click();
+  await push.getByRole("button", { name: "Push to GitHub", exact: true }).click();
+  await expect(prepared.getByRole("link", { name: /View on GitHub/ })).toHaveAttribute(
+    "href",
+    `https://github.com/example/notes/commit/${"7".repeat(40)}`,
+  );
 
   await context.addCookies([
     { name: "nanogent-test-session", value: "empty", domain: "127.0.0.1", path: "/" },

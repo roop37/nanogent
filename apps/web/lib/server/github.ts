@@ -17,6 +17,19 @@ const repository = z.object({
 });
 const installation = z.object({ id, account: z.object({ login }) });
 const branch = z.object({ name: branchName, commit: z.object({ sha: commitSha }) });
+const gitObject = z.object({ sha: commitSha });
+const gitRef = z.object({ ref: z.string(), object: gitObject });
+const gitTree = z.object({
+  truncated: z.boolean(),
+  tree: z
+    .array(z.object({ path: z.string(), mode: z.string(), type: z.string(), sha: commitSha }))
+    .max(100000),
+});
+export type GitTreeEdit = {
+  path: string;
+  mode: "100644" | "100755";
+  type: "blob";
+} & ({ content: string } | { sha: null });
 const entry = z.object({
   name: z.string().max(255),
   path: repositoryPath,
@@ -53,7 +66,12 @@ async function boundedJson(response: Response): Promise<unknown> {
 
 export function github(access: string, fetcher: typeof fetch = fetch) {
   const deadline = AbortSignal.timeout(15_000);
-  async function get<T>(path: string, schema: z.ZodType<T>, params: Record<string, string> = {}) {
+  async function get<T>(
+    path: string,
+    schema: z.ZodType<T>,
+    params: Record<string, string> = {},
+    write?: { method: "POST" | "PATCH"; body: object },
+  ) {
     const url = new URL(`https://api.github.com${path}`);
     url.search = new URLSearchParams(params).toString();
     let response: Response;
@@ -63,7 +81,9 @@ export function github(access: string, fetcher: typeof fetch = fetch) {
           Authorization: `Bearer ${access}`,
           Accept: "application/vnd.github+json",
           "X-GitHub-Api-Version": "2026-03-10",
+          ...(write && { "Content-Type": "application/json" }),
         },
+        ...(write && { method: write.method, body: JSON.stringify(write.body) }),
         redirect: "error",
         cache: "no-store",
         signal: AbortSignal.any([deadline, AbortSignal.timeout(8000)]),
@@ -77,6 +97,16 @@ export function github(access: string, fetcher: typeof fetch = fetch) {
       (response.headers.get("x-ratelimit-remaining") === "0" && !response.ok)
     )
       throw new HttpError(429, "GitHub rate limit reached. Try again later.");
+    if (write && (response.status === 403 || response.status === 404))
+      throw new HttpError(
+        403,
+        "GitHub rejected the write. Check Contents write access and repository rules.",
+      );
+    if (write && (response.status === 409 || response.status === 422))
+      throw new HttpError(
+        409,
+        "GitHub rejected the update. Check the work-branch head and repository rules.",
+      );
     if (response.status === 403 || response.status === 404)
       throw new HttpError(404, "GitHub repository or path is unavailable.");
     if (response.status === 409)
@@ -100,6 +130,75 @@ export function github(access: string, fetcher: typeof fetch = fetch) {
   }
 
   return {
+    async commitAuthor() {
+      const { data } = await get("/user", z.object({ id, login }));
+      return { name: data.login, email: `${data.id}+${data.login}@users.noreply.github.com` };
+    },
+    async gitCommit(name: string, sha: string) {
+      const { data } = await get(
+        `${repoPath(name)}/git/commits/${commitSha.parse(sha)}`,
+        z.object({ tree: gitObject }),
+      );
+      return data.tree.sha;
+    },
+    async gitTree(name: string, sha: string) {
+      const { data } = await get(`${repoPath(name)}/git/trees/${commitSha.parse(sha)}`, gitTree, {
+        recursive: "1",
+      });
+      if (data.truncated)
+        throw new HttpError(422, "GitHub returned an incomplete tree for this commit.");
+      return data.tree;
+    },
+    async createTree(name: string, base: string, tree: GitTreeEdit[]) {
+      const { data } = await get(
+        `${repoPath(name)}/git/trees`,
+        gitObject,
+        {},
+        { method: "POST", body: { base_tree: base, tree } },
+      );
+      return data.sha;
+    },
+    async createCommit(
+      name: string,
+      parent: string,
+      tree: string,
+      message: string,
+      author: { name: string; email: string; date: string },
+    ) {
+      const { data } = await get(
+        `${repoPath(name)}/git/commits`,
+        gitObject,
+        {},
+        { method: "POST", body: { message, tree, parents: [parent], author, committer: author } },
+      );
+      return data.sha;
+    },
+    async workHead(name: string, branch: string) {
+      const path = branchName.parse(branch).split("/").map(encodeURIComponent).join("/");
+      try {
+        const { data } = await get(`${repoPath(name)}/git/ref/heads/${path}`, gitRef);
+        if (data.ref !== `refs/heads/${branch}`)
+          throw new HttpError(502, "GitHub returned a different ref.");
+        return data.object.sha;
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    async publishRef(name: string, branch: string, sha: string, exists: boolean) {
+      const path = branchName.parse(branch).split("/").map(encodeURIComponent).join("/");
+      const ref = `refs/heads/${branch}`;
+      const { data } = await get(
+        exists ? `${repoPath(name)}/git/refs/heads/${path}` : `${repoPath(name)}/git/refs`,
+        gitRef,
+        {},
+        exists
+          ? { method: "PATCH", body: { sha, force: false } }
+          : { method: "POST", body: { ref, sha } },
+      );
+      if (data.ref !== ref || data.object.sha !== sha)
+        throw new HttpError(502, "GitHub did not confirm the requested ref.");
+    },
     async viewer() {
       return (await get("/user", z.object({ login }))).data;
     },

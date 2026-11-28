@@ -7,17 +7,23 @@ import type { PreparedCommit } from "@/lib/workspace-commit";
 import { DraftConflictReview } from "./draft-conflict-review";
 import { PrepareCommitDialog } from "./prepare-commit";
 import { Button } from "./ui/button";
+import { Dialog } from "./ui/primitives";
 
 export function SessionSourceControl({
   href,
   files,
   commits,
+  repository,
 }: {
   href: string;
   files: { path: string; deleted: boolean }[];
   commits: PreparedCommit[];
+  repository: string;
 }) {
   const [open, setOpen] = useState<"pull" | "commit">();
+  const [push, setPush] = useState<PreparedCommit>();
+  const [pushing, setPushing] = useState(false);
+  const [pushError, setPushError] = useState("");
   const [status, setStatus] = useState("");
   const router = useRouter();
   return (
@@ -81,6 +87,27 @@ export function SessionSourceControl({
                   {commit.draftVersion} · {commit.fileCount}{" "}
                   {commit.fileCount === 1 ? "file" : "files"}
                 </p>
+                {commit.pushedSha ? (
+                  <a
+                    className="w-fit text-sm text-link"
+                    href={`https://github.com/${repository}/commit/${commit.pushedSha}`}
+                  >
+                    View on GitHub · {commit.pushedSha.slice(0, 8)}
+                  </a>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="w-fit"
+                    onClick={() => {
+                      setStatus("");
+                      setPushError("");
+                      setPush(commit);
+                    }}
+                  >
+                    Push
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -108,6 +135,62 @@ export function SessionSourceControl({
             router.refresh();
           }}
         />
+      )}
+      {push && (
+        <Dialog
+          open
+          onOpenChange={(next) => {
+            if (!next && !pushing) setPush(undefined);
+          }}
+          title="Push prepared commit"
+          description="Publish the prepared files to the GitHub work branch."
+        >
+          <div className="grid gap-3 p-5">
+            <h2 className="pr-8 text-lg font-medium">Push prepared commit</h2>
+            <p className="whitespace-pre-wrap break-words text-sm">{push.message}</p>
+            <p className="break-all text-sm text-muted-foreground">
+              Publish {push.fileCount} {push.fileCount === 1 ? "file" : "files"} to {repository} on{" "}
+              {push.workBranch}.
+            </p>
+            {pushError && (
+              <p role="alert" className="text-sm text-destructive">
+                {pushError}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" disabled={pushing} onClick={() => setPush(undefined)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={pushing}
+                onClick={async () => {
+                  if (pushing) return;
+                  setPushing(true);
+                  setPushError("");
+                  try {
+                    const response = await fetch(`/api${href}/commits/${push.id}/push`, {
+                      method: "POST",
+                    });
+                    const data = await response.json();
+                    if (!response.ok) {
+                      setPushError(data.error ?? "Could not push the commit.");
+                      return;
+                    }
+                    setPush(undefined);
+                    setStatus(`Pushed ${String(data.sha).slice(0, 8)} to GitHub.`);
+                    router.refresh();
+                  } catch {
+                    setPushError("Could not confirm the push. Retry to check the work branch.");
+                  } finally {
+                    setPushing(false);
+                  }
+                }}
+              >
+                {pushing ? "Pushing…" : "Push to GitHub"}
+              </Button>
+            </div>
+          </div>
+        </Dialog>
       )}
     </section>
   );

@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { DraftFilesSchema, type DraftSnapshot } from "@nanogent/core";
 import { type PostgresRunStore, postgresSchema as schema } from "@nanogent/store";
-import { and, asc, desc, eq, exists, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Project, ProjectInput, ProjectPin, ProjectSession } from "../projects";
 import { type PrepareCommit, type PreparedCommit, sessionWorkBranch } from "../workspace-commit";
 import { withWebDatabase } from "./db";
@@ -15,7 +15,7 @@ type Access = { login: string; token: string };
 type DraftFileEdit = { path: string; text: string | null; deleted?: true };
 type DraftEdit = DraftFileEdit & { version: number };
 type WorkspaceDraft = DraftSnapshot & ProjectPin;
-type CommitRow = typeof schema.preparedCommits.$inferInsert;
+export type CommitRow = typeof schema.preparedCommits.$inferInsert;
 
 function commitIdentity(owner: string, sessionId: string, request: PrepareCommit) {
   return createHash("sha256")
@@ -52,6 +52,7 @@ function commitRow(
     draftVersion: draft.version,
     message: request.message,
     files,
+    createdAt: new Date(),
   };
 }
 
@@ -65,6 +66,7 @@ function summarizeCommit(row: CommitRow): PreparedCommit {
     draftVersion,
     message,
     fileCount: row.files.length,
+    ...(row.pushedAt && row.pushSha && { pushedSha: row.pushSha }),
   };
 }
 
@@ -89,6 +91,25 @@ export interface ProjectStore {
   draft(owner: string, projectId: string, id: string): Promise<DraftSnapshot | undefined>;
   workspace(owner: string, projectId: string, id: string): Promise<WorkspaceDraft | undefined>;
   preparedCommits(owner: string, projectId: string, id: string): Promise<PreparedCommit[]>;
+  withWorkBranchLock<T>(
+    owner: string,
+    projectId: string,
+    sessionId: string,
+    work: () => Promise<T>,
+  ): Promise<T>;
+  pushDetails(
+    owner: string,
+    sessionId: string,
+    id: string,
+  ): Promise<{ commit?: CommitRow; latest?: CommitRow }>;
+  reservePush(
+    owner: string,
+    sessionId: string,
+    id: string,
+    sha: string,
+    parent: string | null,
+  ): Promise<boolean>;
+  recordPush(owner: string, sessionId: string, id: string, sha: string): Promise<boolean>;
   prepareCommit(
     owner: string,
     projectId: string,
@@ -181,6 +202,10 @@ export function createProjectStore(db: PostgresRunStore["db"]): ProjectStore {
     branch: schema.projectSessions.branch,
     commitSha: schema.projectSessions.commitSha,
   };
+  const branchCommits = (owner: string, sessionId: string) =>
+    and(eq(schema.preparedCommits.ownerId, owner), eq(schema.preparedCommits.sessionId, sessionId));
+  const byCommit = (owner: string, sessionId: string, id: string) =>
+    and(branchCommits(owner, sessionId), eq(schema.preparedCommits.id, id));
   const readDraft = async (owner: string, projectId: string, id: string) =>
     (
       await db
@@ -259,6 +284,8 @@ export function createProjectStore(db: PostgresRunStore["db"]): ProjectStore {
           draftVersion: schema.preparedCommits.draftVersion,
           message: schema.preparedCommits.message,
           fileCount: sql<number>`jsonb_array_length(${schema.preparedCommits.files})`,
+          pushSha: schema.preparedCommits.pushSha,
+          pushedAt: schema.preparedCommits.pushedAt,
         })
         .from(schema.preparedCommits)
         .innerJoin(
@@ -267,7 +294,58 @@ export function createProjectStore(db: PostgresRunStore["db"]): ProjectStore {
         )
         .where(and(ownedSession(owner, projectId, id), eq(schema.preparedCommits.ownerId, owner)))
         .orderBy(desc(schema.preparedCommits.createdAt), desc(schema.preparedCommits.id))
-        .limit(20),
+        .limit(20)
+        .then((rows) =>
+          rows.map(({ pushSha, pushedAt, ...row }) => ({
+            ...row,
+            ...(pushedAt && pushSha && { pushedSha: pushSha }),
+          })),
+        ),
+    withWorkBranchLock: (owner, projectId, sessionId, work) =>
+      db.transaction(async (tx) => {
+        const [row] = await tx
+          .select({
+            acquired: sql<boolean>`pg_try_advisory_xact_lock(hashtextextended(${`work-branch:${sessionId}`}, 0))`,
+          })
+          .from(schema.projectSessions)
+          .where(ownedSession(owner, projectId, sessionId));
+        if (!row) throw new HttpError(404, "Session not found.");
+        if (!row.acquired) throw new HttpError(409, "This session already has a push in progress.");
+        return work();
+      }),
+    pushDetails: async (owner, sessionId, id) => {
+      const [commits, published] = await Promise.all([
+        db
+          .select()
+          .from(schema.preparedCommits)
+          .where(byCommit(owner, sessionId, id)),
+        db
+          .select()
+          .from(schema.preparedCommits)
+          .where(and(branchCommits(owner, sessionId), isNotNull(schema.preparedCommits.pushedAt)))
+          .orderBy(desc(schema.preparedCommits.pushedAt))
+          .limit(1),
+      ]);
+      const [commit] = commits;
+      const [latest] = published;
+      return { ...(commit && { commit }), ...(latest && { latest }) };
+    },
+    reservePush: async (owner, sessionId, id, sha, parent) => {
+      const [row] = await db
+        .update(schema.preparedCommits)
+        .set({ pushSha: sha, pushParent: parent })
+        .where(and(byCommit(owner, sessionId, id), isNull(schema.preparedCommits.pushSha)))
+        .returning({ id: schema.preparedCommits.id });
+      return !!row;
+    },
+    recordPush: async (owner, sessionId, id, sha) => {
+      const [row] = await db
+        .update(schema.preparedCommits)
+        .set({ pushedAt: sql`now()` })
+        .where(and(byCommit(owner, sessionId, id), eq(schema.preparedCommits.pushSha, sha)))
+        .returning({ id: schema.preparedCommits.id });
+      return !!row;
+    },
     prepareCommit: (owner, projectId, sessionId, request) =>
       db.transaction(async (tx) => {
         const [draft] = await tx
@@ -366,6 +444,7 @@ const testState = globalThis as typeof globalThis & {
   nanogentProjectSessions?: Map<string, ProjectSession[]>;
   nanogentSessionDrafts?: Map<string, DraftSnapshot>;
   nanogentPreparedCommits?: Map<string, CommitRow>;
+  nanogentPushLocks?: Set<string>;
   nanogentProjectDisconnected?: Set<string>;
 };
 function fakeProjectStore(): ProjectStore {
@@ -373,11 +452,13 @@ function fakeProjectStore(): ProjectStore {
   testState.nanogentProjectSessions ??= new Map();
   testState.nanogentSessionDrafts ??= new Map();
   testState.nanogentPreparedCommits ??= new Map();
+  testState.nanogentPushLocks ??= new Set();
   testState.nanogentProjectDisconnected ??= new Set();
   const projects = testState.nanogentProjects;
   const sessions = testState.nanogentProjectSessions;
   const drafts = testState.nanogentSessionDrafts;
   const commits = testState.nanogentPreparedCommits;
+  const pushLocks = testState.nanogentPushLocks;
   const disconnected = testState.nanogentProjectDisconnected;
   const findSession = (owner: string, projectId: string, id: string) =>
     projects.get(owner)?.some((project) => project.id === projectId)
@@ -396,6 +477,10 @@ function fakeProjectStore(): ProjectStore {
     const next = version + 1;
     drafts.set(id, { version: next, files: editDraft(draft, edits) });
     return next;
+  };
+  const findCommit = (owner: string, sessionId: string, id: string) => {
+    const row = commits.get(id);
+    return row?.ownerId === owner && row.sessionId === sessionId ? row : undefined;
   };
   return {
     list: async (owner) => projects.get(owner) ?? [],
@@ -445,6 +530,36 @@ function fakeProjectStore(): ProjectStore {
             .slice(0, 20)
             .map(summarizeCommit)
         : [],
+    withWorkBranchLock: async (owner, projectId, sessionId, work) => {
+      if (!findSession(owner, projectId, sessionId)) throw new HttpError(404, "Session not found.");
+      if (pushLocks.has(sessionId))
+        throw new HttpError(409, "This session already has a push in progress.");
+      pushLocks.add(sessionId);
+      try {
+        return await work();
+      } finally {
+        pushLocks.delete(sessionId);
+      }
+    },
+    pushDetails: async (owner, sessionId, id) => {
+      const commit = findCommit(owner, sessionId, id);
+      const latest = [...commits.values()]
+        .filter((row) => row.ownerId === owner && row.sessionId === sessionId && row.pushedAt)
+        .sort((a, b) => (b.pushedAt?.getTime() ?? 0) - (a.pushedAt?.getTime() ?? 0))[0];
+      return { ...(commit && { commit }), ...(latest && { latest }) };
+    },
+    reservePush: async (owner, sessionId, id, sha, parent) => {
+      const commit = findCommit(owner, sessionId, id);
+      if (!commit || commit.pushSha) return false;
+      Object.assign(commit, { pushSha: sha, pushParent: parent });
+      return true;
+    },
+    recordPush: async (owner, sessionId, id, sha) => {
+      const commit = findCommit(owner, sessionId, id);
+      if (commit?.pushSha !== sha) return false;
+      commit.pushedAt = new Date();
+      return true;
+    },
     prepareCommit: async (owner, projectId, sessionId, request) => {
       const session = findSession(owner, projectId, sessionId);
       if (!session) return undefined;
