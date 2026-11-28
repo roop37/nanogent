@@ -23,10 +23,7 @@ function blobHash(text: string) {
 
 function parseTextPatch(patch: string) {
   const unsupported = () =>
-    new HttpError(
-      422,
-      "Apply needs a complete patch of existing text files. Download the patch for manual review.",
-    );
+    new HttpError(422, "Apply needs a complete text patch. Download this patch for manual review.");
   if (
     !patch.startsWith("diff --git ") ||
     !patch.endsWith("\n") ||
@@ -39,11 +36,39 @@ function parseTextPatch(patch: string) {
   if (sections.length > 20) throw unsupported();
   const seen = new Set<string>();
   return sections.map((section) => {
-    const [, index, oldHeader, newHeader] = section.split("\n", 4);
-    const blob = /^index ([a-f0-9]{40})\.\.([a-f0-9]{40}) 100(?:644|755)$/.exec(index ?? "");
-    if (!blob || !oldHeader?.startsWith("--- ") || !newHeader?.startsWith("+++ "))
+    const [, metadata, next] = section.split("\n", 4);
+    const kind =
+      metadata === "new file mode 100644"
+        ? "create"
+        : /^deleted file mode 100(?:644|755)$/.test(metadata ?? "")
+          ? "delete"
+          : "update";
+    const blob = (
+      kind === "update"
+        ? /^index ([a-f0-9]{40})\.\.([a-f0-9]{40}) 100(?:644|755)$/
+        : /^index ([a-f0-9]{40})\.\.([a-f0-9]{40})$/
+    ).exec((kind === "update" ? metadata : next) ?? "");
+    const before = blob?.[1];
+    const after = blob?.[2];
+    const missing = "0".repeat(40);
+    if (
+      !before ||
+      !after ||
+      (before === missing) !== (kind === "create") ||
+      (after === missing) !== (kind === "delete")
+    )
       throw unsupported();
-    const [before, after] = blob.slice(1);
+    const lines = section.trimEnd().split("\n");
+    const emptyStructural =
+      kind !== "update" &&
+      lines.length === 3 &&
+      (kind === "create" ? after : before) === blobHash("");
+    const headerOffset = kind === "update" ? 2 : 3;
+    if (
+      !emptyStructural &&
+      (!lines[headerOffset]?.startsWith("--- ") || !lines[headerOffset + 1]?.startsWith("+++ "))
+    )
+      throw unsupported();
     let files: ReturnType<typeof parsePatch>;
     try {
       files = parsePatch(section);
@@ -51,13 +76,15 @@ function parseTextPatch(patch: string) {
       throw unsupported();
     }
     const file = files[0];
-    const path = file?.oldFileName?.slice(2) ?? "";
+    const path = (kind === "create" ? file?.newFileName : file?.oldFileName)?.slice(2) ?? "";
+    const oldName = kind === "create" && !emptyStructural ? "/dev/null" : `a/${path}`;
+    const newName = kind === "delete" && !emptyStructural ? "/dev/null" : `b/${path}`;
     if (
       !file ||
       files.length !== 1 ||
-      !file.oldFileName?.startsWith("a/") ||
-      file.newFileName !== `b/${path}` ||
-      !file.hunks.length ||
+      file.oldFileName !== oldName ||
+      file.newFileName !== newName ||
+      (!emptyStructural && !file.hunks.length) ||
       !DraftPathSchema.safeParse(path).success ||
       seen.has(path) ||
       file.hunks.some((hunk) =>
@@ -69,39 +96,74 @@ function parseTextPatch(patch: string) {
     )
       throw unsupported();
     seen.add(path);
-    return { file, path, before, after };
+    return { file, path, before, after, kind, emptyStructural };
   });
 }
 
-export async function patchDraft(
+export async function reviewDraftPatch(
   patch: string,
+  started: DraftSnapshot,
   draft: DraftSnapshot,
   original: (path: string) => Promise<string | null>,
+  canCreate?: (path: string) => Promise<boolean>,
 ) {
   const files = parseTextPatch(patch);
+  const snapshot = new Map(started.files.map(({ path, text }) => [path, text]));
   const saved = new Map(draft.files.map(({ path, text }) => [path, text]));
   return Promise.all(
-    files.map(async ({ file, path, before, after }) => {
+    files.map(async ({ file, path, before, after, kind, emptyStructural }) => {
       const base = await original(path);
       const conflict = () =>
         new HttpError(
           409,
           "The patch does not match the saved draft. Download it to review the differences.",
         );
-      const overlay = saved.get(path);
-      if (overlay === null) throw conflict();
-      const current = overlay ?? base;
-      if (current === null || !DraftTextSchema.safeParse(current).success)
+      const start = snapshot.has(path) ? (snapshot.get(path) ?? null) : base;
+      if (
+        kind === "create"
+          ? start !== null
+          : start === null || !DraftTextSchema.safeParse(start).success
+      )
         throw new HttpError(
           422,
           "The patch contains a file that cannot be edited in a session draft.",
         );
-      if (blobHash(current) !== before) throw conflict();
-      const text = applyPatch(current, file, { fuzzFactor: 0, autoConvertLineEndings: false });
-      if (text === false || blobHash(text) !== after) throw conflict();
+      if (kind !== "create" && blobHash(start ?? "") !== before) throw conflict();
+      const text = emptyStructural
+        ? ""
+        : applyPatch(start ?? "", file, { fuzzFactor: 0, autoConvertLineEndings: false });
+      if (text === false || (kind === "delete" ? text !== "" : blobHash(text) !== after))
+        throw conflict();
+      if (kind === "create" && base === null && !(await canCreate?.(path)))
+        throw new HttpError(
+          422,
+          "The patch creates a file outside an existing folder or over a non-text entry.",
+        );
       if (!DraftTextSchema.safeParse(text).success || containsDraftCredential(text))
         throw new HttpError(422, "The patched file exceeds draft limits or contains credentials.");
-      return { path, text: text === base ? null : text };
+      const current = saved.has(path) ? (saved.get(path) ?? null) : base;
+      const proposed = kind === "delete" ? null : text;
+      const status = current === proposed ? "applied" : current === start ? "clean" : "conflict";
+      return { path, base, start, current, proposed, status } as const;
     }),
+  );
+}
+
+export function draftPatchEdit(path: string, chosen: string | null, base: string | null) {
+  return {
+    path,
+    text: chosen === base ? null : chosen,
+    ...(chosen === null && base !== null && { deleted: true as const }),
+  };
+}
+
+export async function patchDraft(
+  patch: string,
+  draft: DraftSnapshot,
+  original: (path: string) => Promise<string | null>,
+  canCreate?: (path: string) => Promise<boolean>,
+) {
+  return (await reviewDraftPatch(patch, draft, draft, original, canCreate)).map(
+    ({ path, proposed, base }) => draftPatchEdit(path, proposed, base),
   );
 }

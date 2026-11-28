@@ -43,6 +43,15 @@ const fixtureFetch: typeof fetch = async (input) => {
     return Response.json({ name: docsBranch, commit: { sha: docsSha } });
   if (path === "/repos/example/notes/contents" && url.searchParams.get("ref") === docsSha)
     return Response.json([{ name: "GUIDE.md", path: "GUIDE.md", type: "file" }]);
+  if (path === "/repos/example/notes/contents/GUIDE.md" && url.searchParams.get("ref") === docsSha)
+    return Response.json({
+      name: "GUIDE.md",
+      path: "GUIDE.md",
+      type: "file",
+      size: 8,
+      encoding: "base64",
+      content: Buffer.from("# Guide\n").toString("base64"),
+    });
   if (
     /^\/repos\/example\/(calc|notes)\/contents$/.test(path) &&
     url.searchParams.get("ref") === demoSha

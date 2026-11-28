@@ -265,6 +265,11 @@ input[type="range"] {
   border-radius: 6px;
   background: var(--background);
 }
+.draft-conflict-dialog {
+  top: 8%;
+  width: min(960px, calc(100vw - 32px));
+  max-height: 84dvh;
+}
 .popover {
   z-index: 60;
   max-width: calc(100vw - 24px);

@@ -1,13 +1,19 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import type { RunEvent, RunEventInput, RunSpec } from "@nanogent/core";
+import type { DraftSnapshot, RunEvent, RunEventInput, RunSpec } from "@nanogent/core";
 import { active, type RunView } from "../types";
 import type { Backend } from "./api";
 import { demoRuns } from "./demo-runs";
 import { withProjectStore } from "./project-store";
 import { testMode } from "./settings";
 
-type Entry = { owner: string; run: RunView; events: RunEvent[]; scripted?: true };
+type Entry = {
+  owner: string;
+  run: RunView;
+  events: RunEvent[];
+  scripted?: true;
+  draft?: DraftSnapshot;
+};
 const globalState = globalThis as typeof globalThis & { nanogentWebFake?: Map<string, Entry> };
 function emit(entry: Entry, input: RunEventInput) {
   entry.events.push({
@@ -18,11 +24,11 @@ function emit(entry: Entry, input: RunEventInput) {
   } as RunEvent);
   entry.run.updatedAt = new Date().toISOString();
 }
+const hash = (text: string) =>
+  createHash("sha1")
+    .update(`blob ${Buffer.byteLength(text)}\0${text}`)
+    .digest("hex");
 function documentationPatch() {
-  const hash = (text: string) =>
-    createHash("sha1")
-      .update(`blob ${Buffer.byteLength(text)}\0${text}`)
-      .digest("hex");
   const previous = "# Draft documentation\nSave this across reloads.\n";
   const next = "# Draft documentation\nReady to review.\n";
   return [
@@ -34,6 +40,27 @@ function documentationPatch() {
     " # Draft documentation",
     "-Save this across reloads.",
     "+Ready to review.",
+    "",
+  ].join("\n");
+}
+function releaseNotesPatch() {
+  const blob = hash("# Guide\n");
+  const absent = "0".repeat(40);
+  return [
+    "diff --git a/GUIDE.md b/GUIDE.md",
+    "deleted file mode 100644",
+    `index ${blob}..${absent}`,
+    "--- a/GUIDE.md",
+    "+++ /dev/null",
+    "@@ -1 +0,0 @@",
+    "-# Guide",
+    "diff --git a/release-notes.md b/release-notes.md",
+    "new file mode 100644",
+    `index ${absent}..${blob}`,
+    "--- /dev/null",
+    "+++ b/release-notes.md",
+    "@@ -0,0 +1 @@",
+    "+# Guide",
     "",
   ].join("\n");
 }
@@ -73,7 +100,9 @@ function advance(entry: Entry, from: number) {
     diff:
       entry.run.sessionId && entry.run.draftVersion === 1
         ? documentationPatch()
-        : "diff --git a/calc.js b/calc.js\n--- a/calc.js\n+++ b/calc.js\n@@ -1 +1 @@\n-export const add = (a, b) => a - b;\n+export const add = (a, b) => a + b;\n",
+        : entry.run.sessionId && entry.run.spec.task === "Draft notes"
+          ? releaseNotesPatch()
+          : "diff --git a/calc.js b/calc.js\n--- a/calc.js\n+++ b/calc.js\n@@ -1 +1 @@\n-export const add = (a, b) => a - b;\n+export const add = (a, b) => a + b;\n",
     verify: {
       command: entry.run.spec.verifyCommand ?? "npm test",
       exitCode: 0,
@@ -243,6 +272,10 @@ export function fakeBackend(): Backend {
       const draft = await withProjectStore((store) => store.draft(owner, projectId, sessionId));
       return { ...e.run, draftChanged: draft?.version !== draftVersion };
     },
+    draft: async (owner, id) => {
+      const entry = entries.get(id);
+      return entry?.owner === owner ? entry.draft : undefined;
+    },
     events: async (id, from) => {
       const e = entries.get(id);
       if (e) advance(e, from);
@@ -277,6 +310,7 @@ export function fakeBackend(): Backend {
           : undefined;
       const e: Entry = {
         owner,
+        ...(draft && { draft }),
         run: {
           spec,
           ...(projectId && { projectId }),

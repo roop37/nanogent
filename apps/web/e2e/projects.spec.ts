@@ -189,14 +189,33 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   await expect(page.getByText("Applied to draft version 2.")).toBeVisible();
   const repeated = await context.request.post(`/api/runs/${firstRunId}/apply`);
   expect(repeated.status()).toBe(409);
+  const editedDraft = "# Draft documentation\nMy own changes.\n";
+  const mergedDraft = "# Draft documentation\nMy own changes.\nReady to review.\n";
+  const reedited = await context.request.put(`/api${first}/draft`, {
+    data: { path: "README.md", text: editedDraft, version: 2 },
+  });
+  expect(reedited.status()).toBe(200);
   await page.reload();
   await expect(
     page.getByText(/The session draft has changed since this run started/),
   ).toBeVisible();
+  const resolutionPath = `/api/runs/${firstRunId}/apply`;
+  await page.getByRole("button", { name: "Review conflict", exact: true }).click();
+  const review = page.getByRole("dialog", { name: "Review draft conflict" });
+  await expect(review.getByText(/My own changes/)).toBeVisible();
+  await expect(review.getByText(/Ready to review/)).toBeVisible();
+  const staleResolution = await context.request.patch(resolutionPath, {
+    data: { version: 2, files: [{ path: "README.md", choice: "run" }] },
+  });
+  expect(staleResolution.status()).toBe(409);
+  await review.getByRole("combobox", { name: "Resolution", exact: true }).selectOption("edit");
+  await review.getByRole("textbox", { name: "Merged text", exact: true }).fill(mergedDraft);
+  await review.getByRole("button", { name: "Save resolution", exact: true }).click();
+  await expect(page.getByText("Applied to draft version 4.")).toBeVisible();
   await page.getByRole("link", { name: "Open session files", exact: true }).click();
   await page.getByRole("link", { name: /README\.md/ }).click();
   await expect(page.getByRole("textbox", { name: "README.md", exact: true })).toHaveValue(
-    "# Draft documentation\nReady to review.\n",
+    mergedDraft,
   );
 
   const moved = await context.request.patch(`/api${projectPath}/branches`, {
@@ -220,7 +239,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   expect(await followUp.json()).toMatchObject({
     run: {
       sessionId: first.split("/").at(-1),
-      draftVersion: 2,
+      draftVersion: 4,
       spec: {
         repo: { ref: pin.commitSha },
         conversation: [
@@ -243,6 +262,18 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   expect((await otherDetail.json()).run.spec).not.toHaveProperty("conversation");
   const duplicate = await context.request.post("/api/runs", { data: otherTask });
   expect(duplicate.status()).toBe(409);
+  await page.goto(`/runs/${otherRunId}`);
+  await expect(page.locator(".run-header").getByText("completed", { exact: true })).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.getByRole("button", { name: "Apply to draft", exact: true }).click();
+  await expect(page.getByText("Applied to draft version 1.")).toBeVisible();
+  await page.goto(`${second}?file=`);
+  await expect(page.getByRole("link", { name: /GUIDE\.md.*Deleted/ })).toBeVisible();
+  await page.getByRole("link", { name: /release-notes\.md/ }).click();
+  await expect(page.getByRole("textbox", { name: "release-notes.md", exact: true })).toHaveValue(
+    "# Guide\n",
+  );
 
   const filesPath = `${first}?file=`;
   await page.goto(filesPath);
@@ -252,7 +283,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   const notes = page.getByRole("textbox", { name: "notes.txt", exact: true });
   await notes.fill("Keep this draft text.\n");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(page.getByText("Saved draft version 4.")).toBeVisible();
+  await expect(page.getByText("Saved draft version 6.")).toBeVisible();
   await page.getByRole("button", { name: "Rename", exact: true }).click();
   await page.getByLabel("Filename", { exact: true }).fill("guide.txt");
   await page.getByRole("button", { name: "Save name", exact: true }).click();
@@ -279,6 +310,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   const foreign = await context.request.post("/api/runs", { data: otherTask });
   expect(foreign.status()).toBe(404);
   expect((await context.request.post(`/api/runs/${firstRunId}/apply`)).status()).toBe(404);
+  expect((await context.request.get(resolutionPath)).status()).toBe(404);
   const foreignDraft = await context.request.put(`/api${first}/draft`, {
     data: { path: "README.md", text: "Foreign edit", version: 2 },
   });

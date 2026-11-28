@@ -94,6 +94,10 @@ export function createBackend(db: PostgresRunStore["db"], notifier?: RunnerNotif
       const record = await store.get(id);
       return record && record.ownerId === owner ? (await views(owner, [record]))[0] : undefined;
     },
+    draft: async (owner, id) => {
+      const run = await store.get(id);
+      return run?.ownerId === owner ? store.draft(id) : undefined;
+    },
     events: (id, from) => eventPage(store.events(id, from), from),
     withOwnerLock: (owner, action) =>
       db.transaction(async (tx) => {

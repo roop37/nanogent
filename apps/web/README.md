@@ -169,8 +169,10 @@ at submission. Setup commands run against the pinned checkout before draft edits
 shows the run's draft version and flags a newer draft.
 
 On a completed run, choose **Apply to draft** in **Changes** to save the reviewed edits to existing text files.
-If the draft has advanced, open the session files and use **Download .patch** to compare the changes manually.
-Update the runner to generate full Git blob IDs for new patches.
+If the draft has advanced, choose **Review conflict**. Compare the current text with the run result and choose
+which to keep or edit the merged text before saving. New run patches can add, delete and rename text files within
+existing folders. The runner emits renames as a deletion and an addition. Binary patches remain downloadable.
+Update the runner to generate patches with these headers.
 
 Use **New file** in an existing folder, or **Rename** and **Delete** when viewing an editable file.
 **Restore** on a tracked deletion brings back the pinned GitHub version. Renames move saved text within the

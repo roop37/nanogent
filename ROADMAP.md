@@ -13,6 +13,8 @@
 - Edit existing UTF-8 files in a session draft. Runs snapshot saved edits and show the draft version in patch review.
 - Apply reviewed changes to existing text files. Preserve the draft and downloadable patch when versions conflict.
 - Create, delete and rename UTF-8 files in an existing draft folder, and restore a deleted GitHub file.
+- Resolve text-patch conflicts in the browser by keeping the draft, using the run result or editing merged text.
+- Apply run patches that add or delete text files, including renames between existing folders.
 
 **Next**
 - Finish hosted verification with a verified patch, reload, cancellation, account isolation and 10 concurrent runs.
@@ -21,7 +23,6 @@
 
 **Repository workspace**
 - Verify project branch selection on the deployed app.
-- Add in-browser conflict resolution and support applying patches that create, delete or rename files.
 - Pull remote changes with conflict handling. Commit reviewed changes to a work branch, and require an explicit user
   action to push it or open a PR. Keep GitHub credentials on the server.
 

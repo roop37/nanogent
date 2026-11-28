@@ -151,6 +151,9 @@ event payloads and browser run-list responses.
 Applying a reviewed patch checks ownership, GitHub access and the captured draft version again. The server resolves
 existing text files at the session pin, checks the before and after Git blob IDs, and saves all edits in one versioned
 update. A version mismatch or unsupported patch leaves the draft and original run result available for manual review.
+Conflict review reconstructs the run result from its saved snapshot and compares it with the current draft.
+Saving the selected resolutions checks the current version again before updating the affected files together.
+Text additions and deletions use the same versioned update. The runner reports renames as a pair of file changes.
 
 A draft can also store new text files and deletion markers. A same-folder rename saves its destination and
 removes or hides the source in one versioned update. Restoring a tracked deletion removes its marker and exposes

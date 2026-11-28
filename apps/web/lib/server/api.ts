@@ -4,6 +4,7 @@ import {
   ConversationSchema,
   createRunId,
   DEFAULT_LIMITS,
+  type DraftSnapshot,
   RunIdSchema,
   type RunSpec,
   RunSpecSchema,
@@ -15,6 +16,7 @@ import type { settings } from "./settings";
 export interface Backend {
   list(owner: string, projectId?: string, sessionId?: string, limit?: number): Promise<RunView[]>;
   get(owner: string, id: string): Promise<RunView | undefined>;
+  draft?(owner: string, id: string): Promise<DraftSnapshot | undefined>;
   events(id: string, from: number): Promise<EventPage>;
   withOwnerLock<T>(owner: string, work: () => Promise<T>): Promise<T>;
   allowance(owner: string): Promise<{ activeCount: number; charged: number }>;

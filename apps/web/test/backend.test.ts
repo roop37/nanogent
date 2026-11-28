@@ -211,6 +211,8 @@ describe.skipIf(!dockerAvailable)("web Postgres admission", () => {
       version: 1,
       files: [{ path: edit.path, text: edit.text }],
     });
+    expect(await backend.draft?.(owner, initial.id)).toEqual(await pg.store.draft(initial.id));
+    expect(await backend.draft?.(other, initial.id)).toBeUndefined();
     expect(await backend.get(owner, initial.id)).toMatchObject({
       draftVersion: 1,
       draftChanged: true,

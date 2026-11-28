@@ -17,6 +17,7 @@ import {
   type RunView,
 } from "@/lib/types";
 import { repoName } from "@/lib/workspace";
+import { DraftConflictReview } from "./draft-conflict-review";
 import { Status } from "./status";
 import { CopyButton, copyText, type Notify, TerminalBlock } from "./terminal-block";
 import { Timeline } from "./timeline";
@@ -188,6 +189,7 @@ export function LiveRun({
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState("");
   const [appliedVersion, setAppliedVersion] = useState<number>();
+  const [reviewOpen, setReviewOpen] = useState(false);
   const cursor = useRef(1);
   const dismiss = useCallback(() => setMessage(""), []);
   const id = initial.spec.id;
@@ -346,36 +348,61 @@ export function LiveRun({
     <section className="changes-pane" aria-label="Changes">
       <div className="pane-title">
         <h2>Changes</h2>
-        {draftHref && run.state === "completed" && run.result?.diff && (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={applying || run.draftChanged || appliedVersion !== undefined}
-            onClick={async () => {
-              setApplying(true);
-              setApplyError("");
-              try {
-                const response = await fetch(`/api/runs/${id}/apply`, { method: "POST" });
-                const data = await response.json();
-                if (!response.ok) {
-                  setApplyError(data.error ?? "Could not apply the patch.");
-                  if (response.status === 409) setRetry((value) => value + 1);
-                  return;
+        {draftHref &&
+          run.state === "completed" &&
+          run.result?.diff &&
+          (run.draftChanged && appliedVersion === undefined ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setApplyError("");
+                setReviewOpen(true);
+              }}
+            >
+              Review conflict
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={applying || run.draftChanged || appliedVersion !== undefined}
+              onClick={async () => {
+                setApplying(true);
+                setApplyError("");
+                try {
+                  const response = await fetch(`/api/runs/${id}/apply`, { method: "POST" });
+                  const data = await response.json();
+                  if (!response.ok) {
+                    setApplyError(data.error ?? "Could not apply the patch.");
+                    if (response.status === 409) setRetry((value) => value + 1);
+                    return;
+                  }
+                  setAppliedVersion(data.version);
+                } catch {
+                  setApplyError(
+                    "Could not confirm the update. Check the session draft before trying again.",
+                  );
+                } finally {
+                  setApplying(false);
                 }
-                setAppliedVersion(data.version);
-              } catch {
-                setApplyError(
-                  "Could not confirm the update. Check the session draft before trying again.",
-                );
-              } finally {
-                setApplying(false);
-              }
-            }}
-          >
-            {applying ? "Applying…" : "Apply to draft"}
-          </Button>
-        )}
+              }}
+            >
+              {applying ? "Applying…" : "Apply to draft"}
+            </Button>
+          ))}
       </div>
+      {reviewOpen && (
+        <DraftConflictReview
+          endpoint={`/api/runs/${id}/apply`}
+          close={() => setReviewOpen(false)}
+          onSaved={(version, changed) => {
+            setReviewOpen(false);
+            if (changed) setAppliedVersion(version);
+            else setMessage(`Draft version ${version} kept.`);
+          }}
+        />
+      )}
       {run.draftVersion !== undefined && (
         <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
           {run.draftVersion
