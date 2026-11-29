@@ -81,6 +81,11 @@ function editDraft(draft: DraftSnapshot, edits: readonly DraftFileEdit[]) {
   return parsed.data;
 }
 
+type PublishedCommit = Pick<
+  CommitRow,
+  "pushSha" | "baseBranch" | "workBranch" | "message" | "draftVersion" | "baseCommit"
+>;
+
 export interface ProjectStore {
   list(owner: string): Promise<Project[]>;
   get(owner: string, id: string): Promise<Project | undefined>;
@@ -97,11 +102,18 @@ export interface ProjectStore {
     sessionId: string,
     work: () => Promise<T>,
   ): Promise<T>;
+  latestPublished(owner: string, sessionId: string): Promise<PublishedCommit | undefined>;
+  recordPullRequest(
+    owner: string,
+    projectId: string,
+    sessionId: string,
+    number: number,
+  ): Promise<boolean>;
   pushDetails(
     owner: string,
     sessionId: string,
     id: string,
-  ): Promise<{ commit?: CommitRow; latest?: CommitRow }>;
+  ): Promise<{ commit?: CommitRow; latest?: PublishedCommit }>;
   reservePush(
     owner: string,
     sessionId: string,
@@ -160,6 +172,7 @@ const sessionFields = {
   id: schema.projectSessions.id,
   projectId: schema.projectSessions.projectId,
   name: schema.projectSessions.name,
+  pullRequestNumber: schema.projectSessions.pullRequestNumber,
   branch: schema.projectSessions.branch,
   commitSha: schema.projectSessions.commitSha,
 };
@@ -204,6 +217,17 @@ export function createProjectStore(db: PostgresRunStore["db"]): ProjectStore {
   };
   const branchCommits = (owner: string, sessionId: string) =>
     and(eq(schema.preparedCommits.ownerId, owner), eq(schema.preparedCommits.sessionId, sessionId));
+  const latestPublished: ProjectStore["latestPublished"] = async (owner, sessionId) => {
+    const { pushSha, baseBranch, workBranch, message, draftVersion, baseCommit, pushedAt } =
+      schema.preparedCommits;
+    const [row] = await db
+      .select({ pushSha, baseBranch, workBranch, message, draftVersion, baseCommit })
+      .from(schema.preparedCommits)
+      .where(and(branchCommits(owner, sessionId), isNotNull(pushedAt)))
+      .orderBy(desc(pushedAt))
+      .limit(1);
+    return row;
+  };
   const byCommit = (owner: string, sessionId: string, id: string) =>
     and(branchCommits(owner, sessionId), eq(schema.preparedCommits.id, id));
   const readDraft = async (owner: string, projectId: string, id: string) =>
@@ -310,24 +334,28 @@ export function createProjectStore(db: PostgresRunStore["db"]): ProjectStore {
           .from(schema.projectSessions)
           .where(ownedSession(owner, projectId, sessionId));
         if (!row) throw new HttpError(404, "Session not found.");
-        if (!row.acquired) throw new HttpError(409, "This session already has a push in progress.");
+        if (!row.acquired)
+          throw new HttpError(409, "This session already has a GitHub write in progress.");
         return work();
       }),
+    latestPublished,
+    recordPullRequest: async (owner, projectId, sessionId, number) => {
+      const [row] = await db
+        .update(schema.projectSessions)
+        .set({ pullRequestNumber: number })
+        .where(ownedSession(owner, projectId, sessionId))
+        .returning({ id: schema.projectSessions.id });
+      return !!row;
+    },
     pushDetails: async (owner, sessionId, id) => {
-      const [commits, published] = await Promise.all([
+      const [commits, latest] = await Promise.all([
         db
           .select()
           .from(schema.preparedCommits)
           .where(byCommit(owner, sessionId, id)),
-        db
-          .select()
-          .from(schema.preparedCommits)
-          .where(and(branchCommits(owner, sessionId), isNotNull(schema.preparedCommits.pushedAt)))
-          .orderBy(desc(schema.preparedCommits.pushedAt))
-          .limit(1),
+        latestPublished(owner, sessionId),
       ]);
       const [commit] = commits;
-      const [latest] = published;
       return { ...(commit && { commit }), ...(latest && { latest }) };
     },
     reservePush: async (owner, sessionId, id, sha, parent) => {
@@ -482,6 +510,10 @@ function fakeProjectStore(): ProjectStore {
     const row = commits.get(id);
     return row?.ownerId === owner && row.sessionId === sessionId ? row : undefined;
   };
+  const latestPublished: ProjectStore["latestPublished"] = async (owner, sessionId) =>
+    [...commits.values()]
+      .filter((row) => row.ownerId === owner && row.sessionId === sessionId && row.pushedAt)
+      .sort((a, b) => (b.pushedAt?.getTime() ?? 0) - (a.pushedAt?.getTime() ?? 0))[0];
   return {
     list: async (owner) => projects.get(owner) ?? [],
     get: async (owner, id) => projects.get(owner)?.find((project) => project.id === id),
@@ -533,7 +565,7 @@ function fakeProjectStore(): ProjectStore {
     withWorkBranchLock: async (owner, projectId, sessionId, work) => {
       if (!findSession(owner, projectId, sessionId)) throw new HttpError(404, "Session not found.");
       if (pushLocks.has(sessionId))
-        throw new HttpError(409, "This session already has a push in progress.");
+        throw new HttpError(409, "This session already has a GitHub write in progress.");
       pushLocks.add(sessionId);
       try {
         return await work();
@@ -541,11 +573,16 @@ function fakeProjectStore(): ProjectStore {
         pushLocks.delete(sessionId);
       }
     },
+    latestPublished,
+    recordPullRequest: async (owner, projectId, sessionId, number) => {
+      const session = findSession(owner, projectId, sessionId);
+      if (!session) return false;
+      session.pullRequestNumber = number;
+      return true;
+    },
     pushDetails: async (owner, sessionId, id) => {
       const commit = findCommit(owner, sessionId, id);
-      const latest = [...commits.values()]
-        .filter((row) => row.ownerId === owner && row.sessionId === sessionId && row.pushedAt)
-        .sort((a, b) => (b.pushedAt?.getTime() ?? 0) - (a.pushedAt?.getTime() ?? 0))[0];
+      const latest = await latestPublished(owner, sessionId);
       return { ...(commit && { commit }), ...(latest && { latest }) };
     },
     reservePush: async (owner, sessionId, id, sha, parent) => {

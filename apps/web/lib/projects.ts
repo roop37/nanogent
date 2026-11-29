@@ -50,7 +50,12 @@ export const sessionName = z
   .min(1)
   .max(100)
   .refine((name) => !/\p{Cc}/u.test(name));
-export type ProjectSession = ProjectPin & { id: string; projectId: string; name: string };
+export type ProjectSession = ProjectPin & {
+  id: string;
+  projectId: string;
+  name: string;
+  pullRequestNumber?: number | null;
+};
 
 export function parentPath(path: string) {
   const separator = path.lastIndexOf("/");

@@ -321,6 +321,9 @@ describe.skipIf(!dockerAvailable)("web Postgres admission", () => {
       expect(await store.recordPush(owner, named.id, prepared.id, pushed)).toBe(true);
     });
     expect(await store.preparedCommits(...draftId)).toEqual([{ ...prepared, pushedSha: pushed }]);
-    expect((await store.pushDetails(owner, named.id, prepared.id)).latest?.pushSha).toBe(pushed);
+    expect((await store.latestPublished(owner, named.id))?.pushSha).toBe(pushed);
+    expect(await store.recordPullRequest(other, saved.id, named.id, 42)).toBe(false);
+    expect(await store.recordPullRequest(...draftId, 42)).toBe(true);
+    expect((await store.session(...draftId))?.pullRequestNumber).toBe(42);
   });
 });

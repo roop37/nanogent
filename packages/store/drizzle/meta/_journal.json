@@ -57,6 +57,13 @@
       "when": 1795905633511,
       "tag": "0007_work_branch_push",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795909297601,
+      "tag": "0008_session_pull_requests",
+      "breakpoints": true
     }
   ]
 }

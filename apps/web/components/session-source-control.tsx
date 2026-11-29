@@ -6,6 +6,7 @@ import { useState } from "react";
 import type { PreparedCommit } from "@/lib/workspace-commit";
 import { DraftConflictReview } from "./draft-conflict-review";
 import { PrepareCommitDialog } from "./prepare-commit";
+import { PullRequestDialog } from "./pull-request-dialog";
 import { Button } from "./ui/button";
 import { Dialog } from "./ui/primitives";
 
@@ -14,13 +15,17 @@ export function SessionSourceControl({
   files,
   commits,
   repository,
+  canOpenPullRequest,
+  pullRequestNumber,
 }: {
   href: string;
   files: { path: string; deleted: boolean }[];
   commits: PreparedCommit[];
   repository: string;
+  canOpenPullRequest: boolean;
+  pullRequestNumber: number | null;
 }) {
-  const [open, setOpen] = useState<"pull" | "commit">();
+  const [open, setOpen] = useState<"pull" | "commit" | "pull-request">();
   const [push, setPush] = useState<PreparedCommit>();
   const [pushing, setPushing] = useState(false);
   const [pushError, setPushError] = useState("");
@@ -70,6 +75,27 @@ export function SessionSourceControl({
         </ul>
       ) : (
         <p className="text-sm text-muted-foreground">No saved changes.</p>
+      )}
+      {canOpenPullRequest && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setStatus("");
+              setOpen("pull-request");
+            }}
+          >
+            Review pull request
+          </Button>
+          {pullRequestNumber !== null && (
+            <a
+              className="text-sm text-link"
+              href={`https://github.com/${repository}/pull/${pullRequestNumber}`}
+            >
+              View pull request #{pullRequestNumber}
+            </a>
+          )}
+        </div>
       )}
       {status && <output>{status}</output>}
       {commits.length > 0 && (
@@ -132,6 +158,21 @@ export function SessionSourceControl({
           onSaved={() => {
             setOpen(undefined);
             setStatus("Commit prepared.");
+            router.refresh();
+          }}
+        />
+      )}
+      {open === "pull-request" && (
+        <PullRequestDialog
+          endpoint={`/api${href}/pull-request`}
+          close={() => setOpen(undefined)}
+          onSaved={(number, reused) => {
+            setOpen(undefined);
+            setStatus(
+              reused
+                ? `Linked existing pull request #${number}.`
+                : `Created pull request #${number}.`,
+            );
             router.refresh();
           }}
         />

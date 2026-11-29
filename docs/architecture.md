@@ -171,3 +171,8 @@ Push takes a session-scoped advisory lock, checks the current base and work refs
 from the prepared selection. The app saves the intended commit SHA and expected work ref before creating or
 fast-forwarding that ref. If the response is interrupted, a retry checks the work ref and records a confirmed push.
 GitHub enforces repository permissions and branch rules.
+
+Pull request review resolves both GitHub branch heads and checks the work head against the last recorded push.
+Creation rechecks the reviewed heads under the same session advisory lock used by push. The server matches open
+pull requests by repository ID and both branch names, so retries can recover after an interrupted request.
+Postgres keeps the pull request number on the session. GitHub can move either branch while processing creation.

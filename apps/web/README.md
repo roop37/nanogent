@@ -187,6 +187,12 @@ Use **Push → Push to GitHub** on a prepared commit to publish it to its work b
 Read and write**. The signed-in GitHub user also needs repository write access. An administrator may need to
 approve the permission change on an existing installation.
 
+After a push, choose **Source Control → Review pull request**. Review both branch heads, enter a title and optional
+description, and choose whether to create a draft pull request. Select **Create pull request** to publish. An existing
+open pull request for the same branches is linked automatically. Apply migration `0008_session_pull_requests` before
+deploying. The GitHub App needs **Pull requests: Read and write**. Existing installations may need to approve the
+additional permission.
+
 Use **New file** in an existing folder, or **Rename** and **Delete** when viewing an editable file.
 **Restore** on a tracked deletion brings back the pinned GitHub version. Renames move saved text within the
 same folder. The runner creates the destination as a regular file.

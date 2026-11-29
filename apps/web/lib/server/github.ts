@@ -18,6 +18,14 @@ const repository = z.object({
 const installation = z.object({ id, account: z.object({ login }) });
 const branch = z.object({ name: branchName, commit: z.object({ sha: commitSha }) });
 const gitObject = z.object({ sha: commitSha });
+const pullRequest = z.object({
+  number: z.int().positive().max(2147483647),
+  state: z.enum(["open", "closed"]),
+  head: z.object({ ref: branchName, sha: commitSha, repo: z.object({ id }).nullable() }),
+  base: z.object({ ref: branchName, repo: z.object({ id }) }),
+});
+export type GitHubPullRequest = z.infer<typeof pullRequest>;
+
 const gitRef = z.object({ ref: z.string(), object: gitObject });
 const gitTree = z.object({
   truncated: z.boolean(),
@@ -70,7 +78,7 @@ export function github(access: string, fetcher: typeof fetch = fetch) {
     path: string,
     schema: z.ZodType<T>,
     params: Record<string, string> = {},
-    write?: { method: "POST" | "PATCH"; body: object },
+    write?: { method: "POST" | "PATCH"; body: object; permission?: string },
   ) {
     const url = new URL(`https://api.github.com${path}`);
     url.search = new URLSearchParams(params).toString();
@@ -100,7 +108,7 @@ export function github(access: string, fetcher: typeof fetch = fetch) {
     if (write && (response.status === 403 || response.status === 404))
       throw new HttpError(
         403,
-        "GitHub rejected the write. Check Contents write access and repository rules.",
+        `GitHub rejected the write. Check ${write.permission ?? "Contents"} write access and repository rules.`,
       );
     if (write && (response.status === 409 || response.status === 422))
       throw new HttpError(
@@ -198,6 +206,34 @@ export function github(access: string, fetcher: typeof fetch = fetch) {
       );
       if (data.ref !== ref || data.object.sha !== sha)
         throw new HttpError(502, "GitHub did not confirm the requested ref.");
+    },
+    async openPullRequests(name: string, head: string, base: string) {
+      const [owner] = fullName.parse(name).split("/");
+      const { data } = await get(`${repoPath(name)}/pulls`, z.array(pullRequest).max(30), {
+        state: "open",
+        head: `${owner}:${branchName.parse(head)}`,
+        base: branchName.parse(base),
+        per_page: "30",
+      });
+      return data;
+    },
+    async createPullRequest(
+      name: string,
+      head: string,
+      base: string,
+      fields: { title: string; body: string; draft: boolean },
+    ) {
+      const { data } = await get(
+        `${repoPath(name)}/pulls`,
+        pullRequest,
+        {},
+        {
+          method: "POST",
+          permission: "Pull requests",
+          body: { ...fields, head: branchName.parse(head), base: branchName.parse(base) },
+        },
+      );
+      return data;
     },
     async viewer() {
       return (await get("/user", z.object({ login }))).data;

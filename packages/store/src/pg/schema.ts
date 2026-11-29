@@ -93,6 +93,7 @@ export const projectSessions = pgTable(
     branch: text("branch").notNull(),
     commitSha: text("commit_sha").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    pullRequestNumber: integer("pull_request_number"),
     draftVersion: integer("draft_version").notNull().default(0),
     draftFiles: jsonb("draft_files").$type<DraftSnapshot["files"]>().notNull().default([]),
   },

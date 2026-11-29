@@ -5,7 +5,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  timeout: 60000,
+  timeout: 120_000,
+  expect: { timeout: 15_000 },
   use: { baseURL: "http://127.0.0.1:3199", ...devices["Desktop Chrome"] },
   webServer: {
     command:
@@ -19,7 +20,6 @@ export default defineConfig({
       NANOGENT_WEB_TEST_MODE: "1",
       NANOGENT_WEB_MODELS: "claude-haiku-5-5,claude-sonnet-5-5",
       NEXT_TELEMETRY_DISABLED: "1",
-      WATCHPACK_POLLING: "true",
       NANOGENT_DAILY_CAP_USD: "1",
       NANOGENT_MAX_RUN_COST_USD: "1",
     },

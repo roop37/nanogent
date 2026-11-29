@@ -367,6 +367,49 @@ test("reopens named sessions and sends follow-ups with their own history and pin
     `https://github.com/example/notes/commit/${"7".repeat(40)}`,
   );
 
+  const pullEndpoint = `/api${first}/pull-request`;
+  const reviewPullRequest = page.getByRole("button", { name: "Review pull request", exact: true });
+  const prReview = page.getByRole("dialog", { name: "Review pull request" });
+  const title = prReview.getByRole("textbox", { name: "Title", exact: true });
+  const prLink = page.getByRole("link", { name: "View pull request #42", exact: true });
+  await reviewPullRequest.click();
+  await expect(title).toHaveValue("Keep documentation updates");
+  await expect(prReview.getByText(/main · 33333333/)).toBeVisible();
+  await prReview.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(prLink).toHaveCount(0);
+  const approval = {
+    headSha: "7".repeat(40),
+    baseSha: "3".repeat(40),
+    title: "Update documentation",
+    body: "Reviewed README changes.",
+    draft: true,
+  };
+  expect(
+    (
+      await context.request.post(pullEndpoint, {
+        data: { ...approval, baseSha: "1".repeat(40) },
+      })
+    ).status(),
+  ).toBe(409);
+  await reviewPullRequest.click();
+  await title.fill(approval.title);
+  await prReview.getByRole("textbox", { name: "Description (optional)" }).fill(approval.body);
+  await prReview.getByRole("checkbox", { name: "Create as draft" }).check();
+  const [created] = await Promise.all([
+    page.waitForResponse(
+      (response) => response.url().endsWith(pullEndpoint) && response.request().method() === "POST",
+    ),
+    prReview.getByRole("button", { name: "Create pull request", exact: true }).click(),
+  ]);
+  expect(created.status()).toBe(201);
+  expect(created.request().postDataJSON()).toEqual(approval);
+  await expect(prLink).toHaveAttribute("href", "https://github.com/example/notes/pull/42");
+  await page.reload();
+  await expect(prLink).toBeVisible();
+  const retry = await context.request.post(pullEndpoint, { data: approval });
+  expect(retry.status()).toBe(200);
+  expect(await retry.json()).toEqual({ number: 42, reused: true });
+
   await context.addCookies([
     { name: "nanogent-test-session", value: "empty", domain: "127.0.0.1", path: "/" },
   ]);
@@ -376,6 +419,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   expect((await context.request.get(resolutionPath)).status()).toBe(404);
   expect((await context.request.get(`/api${first}/pull`)).status()).toBe(404);
   expect((await context.request.get(commitEndpoint)).status()).toBe(404);
+  expect((await context.request.post(pullEndpoint, { data: approval })).status()).toBe(404);
   const foreignDraft = await context.request.put(`/api${first}/draft`, {
     data: { path: "README.md", text: "Foreign edit", version: 2 },
   });

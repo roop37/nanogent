@@ -19,7 +19,16 @@ export function projectConfig(): GitHubConfig | null {
 const demoSha = "0123456789abcdef0123456789abcdef01234567";
 const docsSha = "123456789abcdef0123456789abcdef012345678";
 const remoteSha = "3".repeat(40);
-const fixtureRefs = globalThis as typeof globalThis & { nanogentFixtureRefs?: Map<string, string> };
+type FixturePullRequest = {
+  number: number;
+  state: "open";
+  head: { ref: string; sha: string; repo: { id: number } };
+  base: { ref: string; repo: { id: number } };
+};
+const fixtureState = globalThis as typeof globalThis & {
+  nanogentFixtureRefs?: Map<string, string>;
+  nanogentFixturePulls?: Map<string, FixturePullRequest>;
+};
 const docsBranch = "feature/docs";
 const fixtureFetch: typeof fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
@@ -38,15 +47,36 @@ const fixtureFetch: typeof fetch = async (input, init) => {
     return Response.json({ sha: "7".repeat(40) }, { status: 201 });
   if (path === "/repos/example/notes/git/refs" && init?.method === "POST") {
     const { ref, sha } = JSON.parse(String(init.body));
-    fixtureRefs.nanogentFixtureRefs ??= new Map();
-    if (fixtureRefs.nanogentFixtureRefs.has(ref)) return Response.json({}, { status: 422 });
-    fixtureRefs.nanogentFixtureRefs.set(ref, sha);
+    fixtureState.nanogentFixtureRefs ??= new Map();
+    if (fixtureState.nanogentFixtureRefs.has(ref)) return Response.json({}, { status: 422 });
+    fixtureState.nanogentFixtureRefs.set(ref, sha);
     return Response.json({ ref, object: { sha } }, { status: 201 });
   }
   if (path.startsWith("/repos/example/notes/git/ref/heads/")) {
     const ref = path.replace("/repos/example/notes/git/ref/", "refs/");
-    const sha = fixtureRefs.nanogentFixtureRefs?.get(ref);
+    const sha = fixtureState.nanogentFixtureRefs?.get(ref);
     return sha ? Response.json({ ref, object: { sha } }) : Response.json({}, { status: 404 });
+  }
+  if (path === "/repos/example/notes/pulls") {
+    fixtureState.nanogentFixturePulls ??= new Map();
+    const pulls = fixtureState.nanogentFixturePulls;
+    if (init?.method === "POST") {
+      const { head, base } = JSON.parse(String(init.body));
+      const key = `example:${head}:${base}`;
+      const sha = fixtureState.nanogentFixtureRefs?.get(`refs/heads/${head}`);
+      if (!sha || pulls.has(key)) return Response.json({}, { status: 422 });
+      const repo = { id: 11 };
+      const pull = {
+        number: 42 + pulls.size,
+        state: "open" as const,
+        head: { ref: head, sha, repo },
+        base: { ref: base, repo },
+      };
+      pulls.set(key, pull);
+      return Response.json(pull, { status: 201 });
+    }
+    const pull = pulls.get(`${url.searchParams.get("head")}:${url.searchParams.get("base")}`);
+    return Response.json(pull ? [pull] : []);
   }
   if (path === "/user/installations")
     return Response.json({ installations: [{ id: 7, account: { login: "example" } }] });
