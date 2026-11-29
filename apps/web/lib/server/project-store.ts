@@ -4,7 +4,12 @@ import { DraftFilesSchema, type DraftSnapshot } from "@nanogent/core";
 import { type PostgresRunStore, postgresSchema as schema } from "@nanogent/store";
 import { and, asc, desc, eq, exists, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Project, ProjectInput, ProjectPin, ProjectSession } from "../projects";
-import { type PrepareCommit, type PreparedCommit, sessionWorkBranch } from "../workspace-commit";
+import {
+  mergeRecordId,
+  type PrepareCommit,
+  type PreparedCommit,
+  sessionWorkBranch,
+} from "../workspace-commit";
 import { withWebDatabase } from "./db";
 import { credentialsSchema, exchangeGitHub, type GitHubConfig, seal, unseal } from "./github-auth";
 import { HttpError } from "./guard";
@@ -102,6 +107,12 @@ export interface ProjectStore {
     sessionId: string,
     work: () => Promise<T>,
   ): Promise<T>;
+  pendingWorkBranchMerge(
+    owner: string,
+    sessionId: string,
+    sha: string,
+  ): Promise<CommitRow | undefined>;
+  reserveWorkBranchMerge(row: CommitRow): Promise<void>;
   latestPublished(owner: string, sessionId: string): Promise<PublishedCommit | undefined>;
   recordPullRequest(
     owner: string,
@@ -316,7 +327,13 @@ export function createProjectStore(db: PostgresRunStore["db"]): ProjectStore {
           schema.projectSessions,
           eq(schema.preparedCommits.sessionId, schema.projectSessions.id),
         )
-        .where(and(ownedSession(owner, projectId, id), eq(schema.preparedCommits.ownerId, owner)))
+        .where(
+          and(
+            ownedSession(owner, projectId, id),
+            eq(schema.preparedCommits.ownerId, owner),
+            sql`jsonb_array_length(${schema.preparedCommits.files}) > 0`,
+          ),
+        )
         .orderBy(desc(schema.preparedCommits.createdAt), desc(schema.preparedCommits.id))
         .limit(20)
         .then((rows) =>
@@ -338,6 +355,21 @@ export function createProjectStore(db: PostgresRunStore["db"]): ProjectStore {
           throw new HttpError(409, "This session already has a GitHub write in progress.");
         return work();
       }),
+    pendingWorkBranchMerge: async (owner, sessionId, sha) => {
+      const [row] = await db
+        .select()
+        .from(schema.preparedCommits)
+        .where(
+          and(
+            byCommit(owner, sessionId, mergeRecordId(sessionId, sha)),
+            isNull(schema.preparedCommits.pushedAt),
+          ),
+        );
+      return row;
+    },
+    reserveWorkBranchMerge: async (row) => {
+      await db.insert(schema.preparedCommits).values(row).onConflictDoNothing();
+    },
     latestPublished,
     recordPullRequest: async (owner, projectId, sessionId, number) => {
       const [row] = await db
@@ -557,7 +589,7 @@ function fakeProjectStore(): ProjectStore {
     preparedCommits: async (owner, projectId, id) =>
       findSession(owner, projectId, id)
         ? [...commits.values()]
-            .filter((row) => row.sessionId === id && row.ownerId === owner)
+            .filter((row) => row.sessionId === id && row.ownerId === owner && row.files.length)
             .reverse()
             .slice(0, 20)
             .map(summarizeCommit)
@@ -572,6 +604,13 @@ function fakeProjectStore(): ProjectStore {
       } finally {
         pushLocks.delete(sessionId);
       }
+    },
+    pendingWorkBranchMerge: async (owner, sessionId, sha) => {
+      const row = findCommit(owner, sessionId, mergeRecordId(sessionId, sha));
+      return row?.pushedAt ? undefined : row;
+    },
+    reserveWorkBranchMerge: async (row) => {
+      if (!commits.has(row.id)) commits.set(row.id, row);
     },
     latestPublished,
     recordPullRequest: async (owner, projectId, sessionId, number) => {

@@ -8,6 +8,7 @@ import { createBackend } from "../lib/server/backend";
 import { type GitHubConfig, seal } from "../lib/server/github-auth";
 import { connectionScope, createProjectStore } from "../lib/server/project-store";
 import { settings } from "../lib/server/settings";
+import { mergeRecordId } from "../lib/workspace-commit";
 
 function spec(cost = 0.1) {
   return RunSpecSchema.parse({
@@ -325,5 +326,38 @@ describe.skipIf(!dockerAvailable)("web Postgres admission", () => {
     expect(await store.recordPullRequest(other, saved.id, named.id, 42)).toBe(false);
     expect(await store.recordPullRequest(...draftId, 42)).toBe(true);
     expect((await store.session(...draftId))?.pullRequestNumber).toBe(42);
+    const mergeSha = "f".repeat(40);
+    const mergeId = mergeRecordId(named.id, mergeSha);
+    await store.withWorkBranchLock(...draftId, async () => {
+      const reservation = {
+        id: mergeId,
+        sessionId: named.id,
+        ownerId: owner,
+        baseBranch: prepared.baseBranch,
+        workBranch: prepared.workBranch,
+        baseCommit: incoming,
+        draftVersion: prepared.draftVersion,
+        files: [],
+        message: "Merge updated base",
+        pushParent: pushed,
+        pushSha: mergeSha,
+      };
+      await store.reserveWorkBranchMerge(reservation);
+      await store.reserveWorkBranchMerge(reservation);
+      expect(await store.pendingWorkBranchMerge(other, named.id, mergeSha)).toBeUndefined();
+      expect(await store.pendingWorkBranchMerge(owner, named.id, mergeSha)).toMatchObject({
+        baseCommit: incoming,
+        pushParent: pushed,
+      });
+      expect((await store.latestPublished(owner, named.id))?.pushSha).toBe(pushed);
+      expect(await store.recordPush(owner, named.id, mergeId, mergeSha)).toBe(true);
+    });
+    expect(await store.pendingWorkBranchMerge(owner, named.id, mergeSha)).toBeUndefined();
+    expect(await store.latestPublished(owner, named.id)).toMatchObject({
+      baseCommit: incoming,
+      pushSha: mergeSha,
+    });
+    expect(await store.preparedCommits(...draftId)).toEqual([{ ...prepared, pushedSha: pushed }]);
+    expect(await store.workspace(...draftId)).toMatchObject({ version: 4, files: [] });
   });
 });

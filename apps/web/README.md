@@ -193,6 +193,12 @@ open pull request for the same branches is linked automatically. Apply migration
 deploying. The GitHub App needs **Pull requests: Read and write**. Existing installations may need to approve the
 additional permission.
 
+Use **Source Control → Review work branch update** to bring in new commits from the base branch after publishing
+a work branch. For overlapping text changes, keep the work branch version, use the new base version, or edit the
+merged text. **Merge and push** advances the existing work branch with a merge commit. An open pull request follows
+that branch. Use **Review pull** separately to bring the base changes into your session draft before preparing a
+new commit. Rewritten branches, unsupported file and folder conflicts, and oversized changes require review on GitHub.
+
 Use **New file** in an existing folder, or **Rename** and **Delete** when viewing an editable file.
 **Restore** on a tracked deletion brings back the pinned GitHub version. Renames move saved text within the
 same folder. The runner creates the destination as a regular file.

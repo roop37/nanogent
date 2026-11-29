@@ -13,7 +13,21 @@ type ReviewFile = {
   proposed: string | null;
   status: "clean" | "conflict" | "applied";
 };
-type Review = { version: number; files: ReviewFile[]; from?: string; to?: string };
+type Review = {
+  version: number;
+  files: ReviewFile[];
+  from?: string;
+  to?: string;
+  head?: string;
+  baseBranch?: string;
+  workBranch?: string;
+  recovering?: boolean;
+};
+
+type ReviewProps = { endpoint: string; close: () => void } & (
+  | { mode?: "draft" | "pull"; onSaved: (version: number, changed: boolean) => void }
+  | { mode: "work-branch"; onSaved: (sha: string) => void }
+);
 
 function FileText({ text }: { text: string | null }) {
   return (
@@ -23,17 +37,10 @@ function FileText({ text }: { text: string | null }) {
   );
 }
 
-export function DraftConflictReview({
-  endpoint,
-  close,
-  onSaved,
-  pull = false,
-}: {
-  endpoint: string;
-  close: () => void;
-  onSaved: (version: number, changed: boolean) => void;
-  pull?: boolean;
-}) {
+export function DraftConflictReview(props: ReviewProps) {
+  const { endpoint, close, mode } = props;
+  const pull = mode === "pull";
+  const work = mode === "work-branch";
   const [review, setReview] = useState<Review>();
   const [choices, setChoices] = useState(new Map<string, Choice>());
   const [merged, setMerged] = useState(new Map<string, string>());
@@ -57,9 +64,22 @@ export function DraftConflictReview({
   }, [endpoint, reload]);
 
   const pending = review?.files.filter(({ status }) => status !== "applied") ?? [];
-  const title = pull ? "Review GitHub pull" : "Review draft conflict";
-  const incoming = pull ? "GitHub version" : "Run result";
-  const hasChanges = pull ? !!review?.to && review.from !== review.to : pending.length > 0;
+  const title = work
+    ? "Review work branch update"
+    : pull
+      ? "Review GitHub pull"
+      : "Review draft conflict";
+  const current = work ? "Work branch" : "Current draft";
+  const incoming = work ? "New base version" : pull ? "GitHub version" : "Run result";
+  const baseline = work
+    ? "Previous base version"
+    : pull
+      ? "Previous GitHub version"
+      : "File when the run started";
+  const hasChanges =
+    pull || work
+      ? !!review?.to && (review.from !== review.to || review.recovering)
+      : pending.length > 0;
   const choiceFor = (file: ReviewFile) =>
     choices.get(file.path) ?? (file.status === "clean" ? "run" : undefined);
   const mergedText = (file: ReviewFile) =>
@@ -72,7 +92,7 @@ export function DraftConflictReview({
         if (!open && !saving) close();
       }}
       title={title}
-      description={`Compare the current draft with the ${incoming.toLowerCase()} before saving.`}
+      description={`Compare the ${current.toLowerCase()} with the ${incoming.toLowerCase()} before saving.`}
       className="draft-conflict-dialog"
     >
       <form
@@ -84,11 +104,11 @@ export function DraftConflictReview({
           setSaving(true);
           try {
             const response = await fetch(endpoint, {
-              method: pull ? "POST" : "PATCH",
+              method: pull || work ? "POST" : "PATCH",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                version: review.version,
-                ...(pull && { from: review.from, to: review.to }),
+                ...(work ? { head: review.head } : { version: review.version }),
+                ...((pull || work) && { from: review.from, to: review.to }),
                 files: pending.map((file) => {
                   const choice = choiceFor(file);
                   return {
@@ -101,16 +121,21 @@ export function DraftConflictReview({
             });
             const data = await response.json();
             if (!response.ok) setError(data.error ?? "Could not save the resolution.");
-            else onSaved(data.version, data.changed);
+            else if (props.mode === "work-branch") props.onSaved(data.sha);
+            else props.onSaved(data.version, data.changed);
           } catch {
-            setError("Could not confirm the update. Check the session draft before saving again.");
+            setError(
+              work
+                ? "Could not confirm the update. Reload the review to check GitHub."
+                : "Could not confirm the update. Check the session draft before saving again.",
+            );
           } finally {
             setSaving(false);
           }
         }}
       >
         <h2 className="pr-8 text-lg font-medium">{title}</h2>
-        {review && (
+        {review && !work && (
           <p className="text-sm text-muted-foreground">Current draft version {review.version}</p>
         )}
         {pull && review && (
@@ -119,6 +144,26 @@ export function DraftConflictReview({
               ? `${review.from?.slice(0, 8)} → ${review.to?.slice(0, 8)}`
               : "This session is up to date."}
           </p>
+        )}
+        {work && review && (
+          <div className="grid gap-1 text-sm">
+            <p className="break-all">
+              <span className="font-mono">{review.workBranch}</span> · {review.head?.slice(0, 8)}
+            </p>
+            <p className="break-all">
+              <span className="font-mono">{review.baseBranch}</span> · {review.from?.slice(0, 8)} →{" "}
+              {review.to?.slice(0, 8)}
+            </p>
+            <p>
+              {review.recovering
+                ? "GitHub has the update. Confirm it to refresh the session."
+                : !hasChanges
+                  ? "The work branch already includes this base."
+                  : !pending.length
+                    ? "No conflicting files."
+                    : "Choose a resolution for each conflicting file."}
+            </p>
+          </div>
         )}
         {!review && !error && <output>Loading file versions…</output>}
         {review?.files.map((file, index) => (
@@ -130,7 +175,7 @@ export function DraftConflictReview({
               <>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <section className="min-w-0">
-                    <h3 className="text-sm font-medium">Current draft</h3>
+                    <h3 className="text-sm font-medium">{current}</h3>
                     <FileText text={file.current} />
                   </section>
                   <section className="min-w-0">
@@ -139,9 +184,7 @@ export function DraftConflictReview({
                   </section>
                 </div>
                 <details className="text-sm">
-                  <summary className="cursor-pointer">
-                    {pull ? "Previous GitHub version" : "File when the run started"}
-                  </summary>
+                  <summary className="cursor-pointer">{baseline}</summary>
                   <FileText text={file.start} />
                 </details>
                 <label className="grid gap-1 text-sm" htmlFor={`draft-resolution-${index}`}>
@@ -158,8 +201,16 @@ export function DraftConflictReview({
                     <option value="" disabled>
                       Choose an action
                     </option>
-                    <option value="keep">Keep current draft</option>
-                    <option value="run">{pull ? "Use GitHub version" : "Use run result"}</option>
+                    <option value="keep">
+                      {work ? "Keep work branch version" : "Keep current draft"}
+                    </option>
+                    <option value="run">
+                      {work
+                        ? "Use new base version"
+                        : pull
+                          ? "Use GitHub version"
+                          : "Use run result"}
+                    </option>
                     <option value="edit">Edit merged text</option>
                   </Select>
                 </label>
@@ -210,7 +261,15 @@ export function DraftConflictReview({
           )}
           {hasChanges && (
             <Button type="submit" disabled={saving || pending.some((file) => !choiceFor(file))}>
-              {saving ? "Saving…" : pull ? "Pull changes" : "Save resolution"}
+              {saving
+                ? "Saving…"
+                : work
+                  ? review?.recovering
+                    ? "Confirm update"
+                    : "Merge and push"
+                  : pull
+                    ? "Pull changes"
+                    : "Save resolution"}
             </Button>
           )}
         </div>

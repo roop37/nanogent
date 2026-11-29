@@ -92,7 +92,7 @@ export async function pushPreparedCommit(
     if (latest && (latest.baseCommit !== baseCommit || latest.baseBranch !== baseBranch))
       throw new HttpError(
         409,
-        "The work branch uses an earlier base. Start a session from the current GitHub branch to publish there.",
+        "The work branch uses a different base. Review the work branch update and prepare a commit from the current base.",
       );
     if (latest && commit.draftVersion < latest.draftVersion)
       throw new HttpError(

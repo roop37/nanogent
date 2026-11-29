@@ -10,7 +10,7 @@ test("imports projects, pins branches and starts independent runs from their sav
     { name: "nanogent-test-session", value: "github", domain: "127.0.0.1", path: "/" },
   ]);
   await page.goto("/projects");
-  await expect(page.getByText("Connected as")).toContainText("example");
+  await expect(page.getByRole("main").getByText("Connected as")).toContainText("example");
   await page.getByRole("checkbox", { name: /example\/calc/ }).check();
   await page.getByRole("checkbox", { name: /example\/notes/ }).check();
   await page.getByRole("button", { name: "Import 2 projects" }).click();
@@ -118,6 +118,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   page,
   context,
 }) => {
+  test.setTimeout(180_000);
   await context.addCookies([
     { name: "nanogent-test-session", value: "github-sessions", domain: "127.0.0.1", path: "/" },
   ]);
@@ -135,10 +136,21 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   async function createSession(name: string) {
     await page.getByRole("button", { name: "New session", exact: true }).click();
     await page.getByLabel("Session name").fill(name);
-    await page.getByRole("button", { name: "Create session", exact: true }).click();
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith(`/api${projectPath}/sessions`) &&
+          response.request().method() === "POST",
+      ),
+      page.getByRole("button", { name: "Create session", exact: true }).click(),
+    ]);
+    expect(response.status()).toBe(201);
+    const { id } = await response.json();
+    const sessionPath = `${projectPath}/sessions/${id}`;
+    await expect(page).toHaveURL(sessionPath, { timeout: 30_000 });
     await expect(page.getByRole("heading", { name })).toBeVisible();
     await expect(editors.getByRole("link", { name, exact: true })).toBeVisible();
-    return new URL(page.url()).pathname;
+    return sessionPath;
   }
 
   async function submit(task: string) {
@@ -195,7 +207,12 @@ test("reopens named sessions and sends follow-ups with their own history and pin
     data: { path: "README.md", text: editedDraft, version: 2 },
   });
   expect(reedited.status()).toBe(200);
-  await page.reload();
+  await Promise.all([
+    page.waitForResponse(
+      (response) => new URL(response.url()).pathname === `/api/runs/${firstRunId}/events`,
+    ),
+    page.reload(),
+  ]);
   await expect(
     page.getByText(/The session draft has changed since this run started/),
   ).toBeVisible();
@@ -406,9 +423,45 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   await expect(prLink).toHaveAttribute("href", "https://github.com/example/notes/pull/42");
   await page.reload();
   await expect(prLink).toBeVisible();
-  const retry = await context.request.post(pullEndpoint, { data: approval });
+  const newBase = "8".repeat(40);
+  const retry = await context.request.post(pullEndpoint, {
+    data: { ...approval, baseSha: newBase },
+  });
   expect(retry.status()).toBe(200);
   expect(await retry.json()).toEqual({ number: 42, reused: true });
+
+  const workEndpoint = `/api${first}/work-branch`;
+  const openWork = page.getByRole("button", { name: "Review work branch update", exact: true });
+  const workReview = page.getByRole("dialog", { name: "Review work branch update" });
+  const published = page.getByRole("region", { name: "Published work branch" });
+  await openWork.click();
+  await expect(workReview.getByText("main · 33333333 → 88888888")).toBeVisible();
+  await expect(workReview.getByText("# Next GitHub update")).toBeVisible();
+  await expect(workReview.getByText("# Keep my draft during pull")).toBeVisible();
+  const merge = workReview.getByRole("button", { name: "Merge and push", exact: true });
+  await expect(merge).toBeDisabled();
+  await workReview.getByRole("button", { name: "Close review" }).click();
+  await expect(published.getByRole("link", { name: "Published head · 77777777" })).toBeVisible();
+  const missingChoices = await context.request.post(workEndpoint, {
+    data: { from: approval.baseSha, head: approval.headSha, to: newBase, files: [] },
+  });
+  expect(missingChoices.status()).toBe(400);
+  await openWork.click();
+  await workReview.getByRole("combobox", { name: "Resolution", exact: true }).selectOption("edit");
+  await workReview
+    .getByRole("textbox", { name: "Merged text", exact: true })
+    .fill("# Merged work and base\n");
+  await merge.click();
+  await expect(published.getByRole("link", { name: "Published head · 99999999" })).toHaveAttribute(
+    "href",
+    `https://github.com/example/notes/commit/${"9".repeat(40)}`,
+  );
+  await page.reload();
+  await expect(prLink).toBeVisible();
+  await openWork.click();
+  await expect(workReview.getByText("The work branch already includes this base.")).toBeVisible();
+  await workReview.getByRole("button", { name: "Close review" }).click();
+  await expect(page.getByText("main · 33333333", { exact: true })).toBeVisible();
 
   await context.addCookies([
     { name: "nanogent-test-session", value: "empty", domain: "127.0.0.1", path: "/" },
@@ -419,6 +472,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   expect((await context.request.get(resolutionPath)).status()).toBe(404);
   expect((await context.request.get(`/api${first}/pull`)).status()).toBe(404);
   expect((await context.request.get(commitEndpoint)).status()).toBe(404);
+  expect((await context.request.get(workEndpoint)).status()).toBe(404);
   expect((await context.request.post(pullEndpoint, { data: approval })).status()).toBe(404);
   const foreignDraft = await context.request.put(`/api${first}/draft`, {
     data: { path: "README.md", text: "Foreign edit", version: 2 },

@@ -37,7 +37,7 @@ export type GitTreeEdit = {
   path: string;
   mode: "100644" | "100755";
   type: "blob";
-} & ({ content: string } | { sha: null });
+} & ({ content: string } | { sha: string | null });
 const entry = z.object({
   name: z.string().max(255),
   path: repositoryPath,
@@ -168,7 +168,7 @@ export function github(access: string, fetcher: typeof fetch = fetch) {
     },
     async createCommit(
       name: string,
-      parent: string,
+      parent: string | [string, string],
       tree: string,
       message: string,
       author: { name: string; email: string; date: string },
@@ -177,7 +177,16 @@ export function github(access: string, fetcher: typeof fetch = fetch) {
         `${repoPath(name)}/git/commits`,
         gitObject,
         {},
-        { method: "POST", body: { message, tree, parents: [parent], author, committer: author } },
+        {
+          method: "POST",
+          body: {
+            message,
+            tree,
+            parents: typeof parent === "string" ? [parent] : parent,
+            author,
+            committer: author,
+          },
+        },
       );
       return data.sha;
     },

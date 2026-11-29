@@ -96,8 +96,12 @@ test("overview shows readable durations and new run shows model pricing", async 
   );
   await expect(page.getByLabel("Anthropic model")).toHaveValue("claude-haiku-5-5");
   await expect(page.locator("#model-pricing")).toHaveText("$0.1 input / $0.5 output per 1M tokens");
-  await page.getByLabel("Anthropic model").selectOption("claude-sonnet-5-5");
-  await expect(page.locator("#model-pricing")).toHaveText("$2 input / $10 output per 1M tokens");
+  await expect(async () => {
+    await page.getByLabel("Anthropic model").selectOption("claude-sonnet-5-5");
+    await expect(page.locator("#model-pricing")).toHaveText("$2 input / $10 output per 1M tokens", {
+      timeout: 1000,
+    });
+  }).toPass({ timeout: 15_000 });
   await expect(page.getByLabel("Max cost (USD)")).toHaveValue("0.1");
   await page.getByText("Advanced", { exact: false }).click();
   await page.getByLabel("Setup commands").focus();

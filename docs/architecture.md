@@ -176,3 +176,9 @@ Pull request review resolves both GitHub branch heads and checks the work head a
 Creation rechecks the reviewed heads under the same session advisory lock used by push. The server matches open
 pull requests by repository ID and both branch names, so retries can recover after an interrupted request.
 Postgres keeps the pull request number on the session. GitHub can move either branch while processing creation.
+
+A work branch update compares the recorded base and work trees with the new base tree. It reapplies independent work
+changes and requires explicit text conflict resolutions. The new base tree supplies upstream files. The resulting
+commit has the published work head and new base as parents, and the app updates only the work ref without force.
+It rechecks both refs under the work-branch lock, saves the intended SHA before writing, and can confirm the update
+if the ref was written but the response was interrupted. Session draft versions and pinned run refs stay separate.

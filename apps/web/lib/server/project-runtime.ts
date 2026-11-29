@@ -1,4 +1,5 @@
 import "server-only";
+import { blobHash } from "./draft-patch";
 import { github } from "./github";
 import { type GitHubConfig, githubConfig } from "./github-auth";
 import { HttpError } from "./guard";
@@ -19,6 +20,11 @@ export function projectConfig(): GitHubConfig | null {
 const demoSha = "0123456789abcdef0123456789abcdef01234567";
 const docsSha = "123456789abcdef0123456789abcdef012345678";
 const remoteSha = "3".repeat(40);
+const pushedSha = "7".repeat(40);
+const updatedBase = "8".repeat(40);
+const mergedSha = "9".repeat(40);
+const oldReadme = "# GitHub update\n";
+const newReadme = "# Next GitHub update\n";
 type FixturePullRequest = {
   number: number;
   state: "open";
@@ -28,23 +34,74 @@ type FixturePullRequest = {
 const fixtureState = globalThis as typeof globalThis & {
   nanogentFixtureRefs?: Map<string, string>;
   nanogentFixturePulls?: Map<string, FixturePullRequest>;
+  nanogentFixtureWorkText?: string;
+  nanogentFixtureBaseAdvanced?: boolean;
 };
 const docsBranch = "feature/docs";
 const fixtureFetch: typeof fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
   const path = url.pathname;
   if (path === "/user") return Response.json({ id: 7, login: "example" });
-  if (path === `/repos/example/notes/git/commits/${remoteSha}`)
-    return Response.json({ tree: { sha: "4".repeat(40) } });
-  if (path === `/repos/example/notes/git/trees/${"4".repeat(40)}`)
-    return Response.json({
-      truncated: false,
-      tree: [{ path: "README.md", mode: "100644", type: "blob", sha: "5".repeat(40) }],
-    });
-  if (path === "/repos/example/notes/git/trees" && init?.method === "POST")
-    return Response.json({ sha: "6".repeat(40) }, { status: 201 });
-  if (path === "/repos/example/notes/git/commits" && init?.method === "POST")
-    return Response.json({ sha: "7".repeat(40) }, { status: 201 });
+  const gitObjects = "/repos/example/notes/git";
+  const textByCommit = new Map([
+    [remoteSha, oldReadme],
+    [pushedSha, fixtureState.nanogentFixtureWorkText],
+    [updatedBase, newReadme],
+  ]);
+  const treeByCommit = new Map([
+    [remoteSha, "4".repeat(40)],
+    [pushedSha, "6".repeat(40)],
+    [updatedBase, "a".repeat(40)],
+  ]);
+  for (const [commit, tree] of treeByCommit) {
+    if (path === `${gitObjects}/commits/${commit}`) return Response.json({ tree: { sha: tree } });
+    if (path === `${gitObjects}/trees/${tree}`) {
+      const text = textByCommit.get(commit);
+      const file = (filePath: string, contents: string) => ({
+        path: filePath,
+        type: "blob",
+        mode: "100644",
+        sha: blobHash(contents),
+      });
+      return Response.json({
+        truncated: false,
+        tree: [
+          ...(text ? [file("README.md", text)] : []),
+          ...(commit === updatedBase ? [file("LATEST.md", "# Latest\n")] : []),
+        ],
+      });
+    }
+  }
+  if (path === `${gitObjects}/trees` && init?.method === "POST") {
+    const { base_tree, tree } = JSON.parse(String(init.body));
+    const readme = tree.find((entry: { path: string }) => entry.path === "README.md");
+    if (base_tree === treeByCommit.get(remoteSha))
+      fixtureState.nanogentFixtureWorkText = readme?.content;
+    if (
+      base_tree === treeByCommit.get(updatedBase) &&
+      readme?.content === "# Merged work and base\n"
+    )
+      return Response.json({ sha: "b".repeat(40) }, { status: 201 });
+    return Response.json({ sha: treeByCommit.get(pushedSha) }, { status: 201 });
+  }
+  if (path === `${gitObjects}/commits` && init?.method === "POST") {
+    const { parents, tree } = JSON.parse(String(init.body));
+    const merging =
+      parents[0] === pushedSha && parents[1] === updatedBase && tree === "b".repeat(40);
+    return Response.json({ sha: merging ? mergedSha : pushedSha }, { status: 201 });
+  }
+  if (path.startsWith(`${gitObjects}/refs/heads/`) && init?.method === "PATCH") {
+    const ref = path.slice(gitObjects.length + 1);
+    const { sha, force } = JSON.parse(String(init.body));
+    if (
+      force !== false ||
+      sha !== mergedSha ||
+      fixtureState.nanogentFixtureRefs?.get(ref) !== pushedSha
+    )
+      return Response.json({}, { status: 422 });
+    fixtureState.nanogentFixtureRefs.set(ref, sha);
+    return Response.json({ ref, object: { sha } });
+  }
   if (path === "/repos/example/notes/git/refs" && init?.method === "POST") {
     const { ref, sha } = JSON.parse(String(init.body));
     fixtureState.nanogentFixtureRefs ??= new Map();
@@ -73,6 +130,7 @@ const fixtureFetch: typeof fetch = async (input, init) => {
         base: { ref: base, repo },
       };
       pulls.set(key, pull);
+      fixtureState.nanogentFixtureBaseAdvanced = true;
       return Response.json(pull, { status: 201 });
     }
     const pull = pulls.get(`${url.searchParams.get("head")}:${url.searchParams.get("base")}`);
@@ -98,19 +156,23 @@ const fixtureFetch: typeof fetch = async (input, init) => {
   if (path === `/repos/example/notes/branches/${encodeURIComponent(docsBranch)}`)
     return Response.json({ name: docsBranch, commit: { sha: docsSha } });
   if (path === "/repos/example/notes/branches/main")
-    return Response.json({ name: "main", commit: { sha: remoteSha } });
-  if (path === `/repos/example/notes/compare/${demoSha}...${remoteSha}`)
+    return Response.json({
+      name: "main",
+      commit: { sha: fixtureState.nanogentFixtureBaseAdvanced ? updatedBase : remoteSha },
+    });
+  if (
+    path === `/repos/example/notes/compare/${demoSha}...${remoteSha}` ||
+    path === `/repos/example/notes/compare/${remoteSha}...${updatedBase}`
+  )
     return Response.json({ status: "ahead" });
   if (path === "/repos/example/notes/contents" && url.searchParams.get("ref") === remoteSha)
     return Response.json([
       { name: "README.md", path: "README.md", type: "file" },
       { name: "UPSTREAM.md", path: "UPSTREAM.md", type: "file" },
     ]);
-  if (
-    path === "/repos/example/notes/contents/README.md" &&
-    url.searchParams.get("ref") === remoteSha
-  ) {
-    const text = Buffer.from("# GitHub update\n");
+  const readme = textByCommit.get(url.searchParams.get("ref") ?? "");
+  if (path === "/repos/example/notes/contents/README.md" && readme !== undefined) {
+    const text = Buffer.from(readme);
     return Response.json({
       name: "README.md",
       path: "README.md",
@@ -158,7 +220,7 @@ export function projectGitHub(access: string) {
 }
 
 export async function sessionSource(
-  client: ReturnType<typeof projectGitHub>,
+  client: Pick<ReturnType<typeof projectGitHub>, "content">,
   repo: string,
   commit: string,
   path: string,

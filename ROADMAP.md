@@ -19,6 +19,7 @@
 - Review diffs and save the selected changes, message and base as a prepared work-branch commit.
 - Explicitly publish a prepared commit to GitHub's work branch, with base and branch-head checks.
 - Review and open a GitHub pull request from the published work branch.
+- Merge an updated base into a published work branch and resolve overlapping text changes in Source Control.
 
 **Next**
 - Finish hosted verification with a verified patch, reload, cancellation, account isolation and 10 concurrent runs.
@@ -27,7 +28,6 @@
 
 **Repository workspace**
 - Verify project branch selection on the deployed app.
-- Add pull and conflict handling when a published work branch needs to incorporate an updated base.
 
 **Model providers**
 - Add a second provider with the same tool, verification and budget contracts. Validate it on the eval suite before

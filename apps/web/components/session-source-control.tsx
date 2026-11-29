@@ -15,17 +15,17 @@ export function SessionSourceControl({
   files,
   commits,
   repository,
-  canOpenPullRequest,
+  publishedSha,
   pullRequestNumber,
 }: {
   href: string;
   files: { path: string; deleted: boolean }[];
   commits: PreparedCommit[];
   repository: string;
-  canOpenPullRequest: boolean;
+  publishedSha: string | null;
   pullRequestNumber: number | null;
 }) {
-  const [open, setOpen] = useState<"pull" | "commit" | "pull-request">();
+  const [open, setOpen] = useState<"pull" | "commit" | "pull-request" | "work-branch">();
   const [push, setPush] = useState<PreparedCommit>();
   const [pushing, setPushing] = useState(false);
   const [pushError, setPushError] = useState("");
@@ -76,26 +76,43 @@ export function SessionSourceControl({
       ) : (
         <p className="text-sm text-muted-foreground">No saved changes.</p>
       )}
-      {canOpenPullRequest && (
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            variant="outline"
-            onClick={() => {
-              setStatus("");
-              setOpen("pull-request");
-            }}
-          >
-            Review pull request
-          </Button>
-          {pullRequestNumber !== null && (
+      {publishedSha && (
+        <section className="grid gap-2" aria-label="Published work branch">
+          <div className="flex flex-wrap items-center gap-3">
             <a
               className="text-sm text-link"
-              href={`https://github.com/${repository}/pull/${pullRequestNumber}`}
+              href={`https://github.com/${repository}/commit/${publishedSha}`}
             >
-              View pull request #{pullRequestNumber}
+              Published head · {publishedSha.slice(0, 8)}
             </a>
-          )}
-        </div>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setStatus("");
+                setOpen("work-branch");
+              }}
+            >
+              Review work branch update
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setStatus("");
+                setOpen("pull-request");
+              }}
+            >
+              Review pull request
+            </Button>
+            {pullRequestNumber !== null && (
+              <a
+                className="text-sm text-link"
+                href={`https://github.com/${repository}/pull/${pullRequestNumber}`}
+              >
+                View pull request #{pullRequestNumber}
+              </a>
+            )}
+          </div>
+        </section>
       )}
       {status && <output>{status}</output>}
       {commits.length > 0 && (
@@ -141,12 +158,24 @@ export function SessionSourceControl({
       )}
       {open === "pull" && (
         <DraftConflictReview
-          pull
+          mode="pull"
           endpoint={`/api${href}/pull`}
           close={() => setOpen(undefined)}
           onSaved={(version) => {
             setOpen(undefined);
             setStatus(`Pulled GitHub changes into draft version ${version}.`);
+            router.refresh();
+          }}
+        />
+      )}
+      {open === "work-branch" && (
+        <DraftConflictReview
+          mode="work-branch"
+          endpoint={`/api${href}/work-branch`}
+          close={() => setOpen(undefined)}
+          onSaved={(sha) => {
+            setOpen(undefined);
+            setStatus(`Updated the GitHub work branch to ${sha.slice(0, 8)}.`);
             router.refresh();
           }}
         />

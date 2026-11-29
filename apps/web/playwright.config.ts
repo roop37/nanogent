@@ -10,7 +10,7 @@ export default defineConfig({
   use: { baseURL: "http://127.0.0.1:3199", ...devices["Desktop Chrome"] },
   webServer: {
     command:
-      "pnpm --filter @nanogent/config... --filter @nanogent/controller... build && pnpm exec next dev --webpack --hostname 127.0.0.1 --port 3199",
+      "pnpm --filter @nanogent/config... --filter @nanogent/controller... build && pnpm exec next dev --hostname 127.0.0.1 --port 3199",
     url: "http://127.0.0.1:3199/sign-in",
     reuseExistingServer: false,
     timeout: 120000,

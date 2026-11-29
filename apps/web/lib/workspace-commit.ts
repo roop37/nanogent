@@ -6,6 +6,10 @@ export function sessionWorkBranch(sessionId: string) {
   return `nanogent/${sessionId}`;
 }
 
+export function mergeRecordId(sessionId: string, sha: string) {
+  return `merge:${sessionId}:${sha}`;
+}
+
 export const prepareCommitSchema = z.strictObject({
   version: DraftVersionSchema,
   base: commitSha,

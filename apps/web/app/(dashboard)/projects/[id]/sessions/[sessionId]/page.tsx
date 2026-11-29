@@ -56,7 +56,7 @@ export default async function Page({
             files={draft.files.map(({ path, text }) => ({ path, deleted: text === null }))}
             commits={commits}
             repository={repo.full_name}
-            canOpenPullRequest={!!published?.pushSha}
+            publishedSha={published?.pushSha ?? null}
             pullRequestNumber={session.pullRequestNumber ?? null}
           />
         </SessionConversation>
