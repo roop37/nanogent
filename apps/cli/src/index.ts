@@ -1,13 +1,18 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import Anthropic from "@anthropic-ai/sdk";
-import { ClaudeBrain, type MessagesClient } from "@nanogent/brain";
-import { type Config, loadConfig, requireAnthropicApiKey } from "@nanogent/config";
+import { createModelBrain, type MessagesClient } from "@nanogent/brain";
+import {
+  compatibleModels,
+  loadConfig,
+  PROVIDER_KEYS,
+  requireAnthropicApiKey,
+} from "@nanogent/config";
 import { LocalController } from "@nanogent/controller";
 import {
   createRunId,
   DEFAULT_LIMITS,
+  ModelProviderSchema,
   type RunEvent,
   type RunResult,
   RunSpecSchema,
@@ -47,12 +52,6 @@ function eventLine(event: RunEvent, cost: number): string {
 function summary(result: RunResult): string {
   return `${result.status}: ${result.summary}\n${result.verified ? "Verified: PASS" : result.verify ? "Verified: FAIL" : "UNVERIFIED: no harness verification"}\n${result.failureReason ?? ""}\n${result.verify?.output ?? ""}\nCost: $${result.usage.costUsd.toFixed(4)}\n${result.diff}\n`;
 }
-function client(deps: CliDeps, config: Config): MessagesClient {
-  return (
-    deps.client ??
-    new Anthropic({ apiKey: requireAnthropicApiKey(config), maxRetries: 2 }).beta.messages
-  );
-}
 export async function runCli(args: string[], deps: CliDeps = {}): Promise<number> {
   const write = deps.write ?? ((text: string) => process.stdout.write(text));
   const parsed = parseArgs({
@@ -64,6 +63,7 @@ export async function runCli(args: string[], deps: CliDeps = {}): Promise<number
       verify: { type: "string" },
       setup: { type: "string", multiple: true },
       model: { type: "string" },
+      provider: { type: "string" },
       effort: { type: "string" },
       fallback: { type: "string" },
       "max-cost": { type: "string" },
@@ -82,11 +82,34 @@ export async function runCli(args: string[], deps: CliDeps = {}): Promise<number
     },
   });
   const env = { ...(deps.env ?? process.env) };
-  if (parsed.values.model !== undefined) env.NANOGENT_MODEL = parsed.values.model;
+  const providerResult = ModelProviderSchema.safeParse(parsed.values.provider ?? "anthropic");
+  if (!providerResult.success) throw new Error("Unknown model provider");
+  const modelProvider = providerResult.data;
+  if (modelProvider === "anthropic" && parsed.values.model !== undefined)
+    env.NANOGENT_MODEL = parsed.values.model;
+  const compatible =
+    modelProvider === "anthropic"
+      ? undefined
+      : compatibleModels(env).find(
+          (model) => model.provider === modelProvider && model.id === parsed.values.model,
+        );
+  if (modelProvider !== "anthropic" && !compatible)
+    throw new Error("Choose a configured model with --model for this provider");
   if (parsed.values.effort !== undefined) env.NANOGENT_EFFORT = parsed.values.effort;
   if (parsed.values.fallback !== undefined) env.NANOGENT_REFUSAL_FALLBACK = parsed.values.fallback;
   const config = loadConfig(env);
-  const store = new JsonlRunStore(config.home, config.apiKey ? [config.apiKey] : []);
+  const model = compatible?.id ?? config.model;
+  const selection = { model, ...(modelProvider !== "anthropic" && { provider: modelProvider }) };
+  const secrets = [config.apiKey, ...Object.values(PROVIDER_KEYS).map((name) => env[name])].flatMap(
+    (key) => (key?.trim() ? [key.trim()] : []),
+  );
+  const store = new JsonlRunStore(config.home, secrets);
+  const brain = () => {
+    if (modelProvider === "anthropic" && !deps.client) requireAnthropicApiKey(config);
+    if (modelProvider !== "anthropic" && !env[PROVIDER_KEYS[modelProvider]]?.trim())
+      throw new Error(`${PROVIDER_KEYS[modelProvider]} is required for this provider`);
+    return createModelBrain(env, deps.client);
+  };
   const [command, id] = parsed.positionals;
   if (command === "list") {
     for (const record of await store.list())
@@ -141,7 +164,7 @@ export async function runCli(args: string[], deps: CliDeps = {}): Promise<number
     const maxCost = Number(parsed.values["max-cost"] ?? 0.5);
     const repeat = Number(parsed.values.repeat ?? 1);
     const protocol = await evalProtocol(tasks, {
-      model: config.model,
+      model,
       maxCostUsd: maxCost,
       repeat,
     });
@@ -162,7 +185,7 @@ export async function runCli(args: string[], deps: CliDeps = {}): Promise<number
       return 0;
     }
     const startedAt = new Date().toISOString();
-    const controller = new LocalController(store, new ClaudeBrain(client(deps, config)), provider);
+    const controller = new LocalController(store, brain(), provider);
     const attempts = await runEval({
       tasks,
       repeat,
@@ -175,9 +198,9 @@ export async function runCli(args: string[], deps: CliDeps = {}): Promise<number
           task: task.instruction,
           setupCommands: task.setup,
           verifyCommand: task.verify,
-          model: config.model,
+          ...selection,
           effort: config.effort,
-          refusalFallback: config.refusalFallback,
+          refusalFallback: modelProvider === "anthropic" && config.refusalFallback,
           limits: {
             ...DEFAULT_LIMITS,
             maxCostUsd: maxCost,
@@ -196,14 +219,18 @@ export async function runCli(args: string[], deps: CliDeps = {}): Promise<number
           `${a.passed ? "pass" : "fail"} ${a.taskId} #${a.attempt} $${a.costUsd.toFixed(4)} ${(a.durationMs / 1000).toFixed(1)}s${a.passed ? "" : ` ${a.gradingError ?? a.failureReason ?? ""}`}\n`,
         ),
     });
-    const report = summarize(attempts, { model: config.model, effort: config.effort, startedAt });
+    const report = summarize(attempts, { model, effort: config.effort, startedAt });
+    const modelPath =
+      modelProvider === "anthropic"
+        ? model
+        : `${modelProvider}-${model.replaceAll("/", "_").replaceAll(":", "_")}`;
     const out =
       parsed.values.out ??
-      join(config.home, "evals", `${startedAt.replaceAll(/[:.]/g, "-")}-${config.model}`);
+      join(config.home, "evals", `${startedAt.replaceAll(/[:.]/g, "-")}-${modelPath}`);
     await mkdir(out, { recursive: true });
     await writeFile(
       join(out, "report.json"),
-      `${JSON.stringify({ protocol, report, attempts }, null, 2)}\n`,
+      `${JSON.stringify({ provider: modelProvider, protocol, report, attempts }, null, 2)}\n`,
     );
     const markdown = toMarkdown(report, attempts);
     await writeFile(join(out, "report.md"), markdown);
@@ -223,9 +250,9 @@ export async function runCli(args: string[], deps: CliDeps = {}): Promise<number
     task: parsed.values.task,
     setupCommands: parsed.values.setup ?? [],
     ...(parsed.values.verify && { verifyCommand: parsed.values.verify }),
-    model: config.model,
+    ...selection,
     effort: config.effort,
-    refusalFallback: config.refusalFallback,
+    refusalFallback: modelProvider === "anthropic" && config.refusalFallback,
     limits: {
       ...DEFAULT_LIMITS,
       ...(parsed.values["max-cost"] && { maxCostUsd: Number(parsed.values["max-cost"]) }),
@@ -234,7 +261,7 @@ export async function runCli(args: string[], deps: CliDeps = {}): Promise<number
   });
   const controller = new LocalController(
     store,
-    new ClaudeBrain(client(deps, config)),
+    brain(),
     deps.provider ?? new DockerSandboxProvider(),
   );
   const runId = await controller.submit(spec);

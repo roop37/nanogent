@@ -78,6 +78,12 @@ export const ConversationSchema = z
     (turns) =>
       turns.reduce((size, turn) => size + turn.task.length + turn.answer.length, 0) <= 48000,
   );
+export const ModelProviderSchema = z.enum(["anthropic", "openai", "openrouter"]);
+export type ModelProvider = z.infer<typeof ModelProviderSchema>;
+export const ModelIdSchema = z
+  .string()
+  .max(200)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/);
 export const RunSpecSchema = z.strictObject({
   id: RunIdSchema,
   repo: RepoSchema,
@@ -86,6 +92,7 @@ export const RunSpecSchema = z.strictObject({
   setupCommands: z.array(nonempty).default([]),
   verifyCommand: nonempty.optional(),
   model: nonempty,
+  provider: ModelProviderSchema.optional(),
   effort: EffortSchema,
   refusalFallback: z.boolean().default(false),
   limits: LimitsSchema.default({ ...DEFAULT_LIMITS }),

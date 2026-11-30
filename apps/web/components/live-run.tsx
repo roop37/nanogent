@@ -14,6 +14,7 @@ import {
   type EventPage,
   modelName,
   money,
+  providerName,
   type RunView,
 } from "@/lib/types";
 import { repoName } from "@/lib/workspace";
@@ -534,7 +535,12 @@ export function LiveRun({
         </div>
         <div title={run.spec.model}>
           <dt>Model</dt>
-          <dd>{modelName(run.spec.model)}</dd>
+          <dd>
+            {modelName(run.spec.model)}
+            {run.spec.provider &&
+              run.spec.provider !== "anthropic" &&
+              ` · ${providerName[run.spec.provider]}`}
+          </dd>
         </div>
       </dl>
       {dispatchPending && run.state === "queued" && (

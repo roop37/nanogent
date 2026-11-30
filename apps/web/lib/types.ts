@@ -1,4 +1,4 @@
-import type { RunEvent, RunRecord } from "@nanogent/core";
+import type { ModelProvider, RunEvent, RunRecord } from "@nanogent/core";
 export interface RunView extends RunRecord {
   projectId?: string;
   sessionId?: string;
@@ -43,3 +43,9 @@ export function modelName(id: string) {
     ? `${match[1]?.[0]?.toUpperCase()}${match[1]?.slice(1)} ${match[2]}.${match[3]}`
     : id;
 }
+
+export const providerName = {
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+  openrouter: "OpenRouter",
+} satisfies Record<ModelProvider, string>;

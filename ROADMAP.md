@@ -6,7 +6,8 @@
 - Eval suite: 14 small tasks with hidden tests, grading in a fresh sandbox, `nanogent eval` report.
 - Hosted execution on Vercel, Neon and our own runner. Production sign-in and a written task have been exercised.
   The dashboard supports live progress, cancellation and diff review. Daytona is an optional sandbox provider.
-- New Run offers the configured Anthropic models and shows model pricing separately from the run budget.
+- New Run and project sessions let users choose an enabled Anthropic, OpenAI or OpenRouter model and see token
+  rates separately from the run budget. Run records preserve the selected provider and model.
 - GitHub App connection and project import. Browse authorized repositories at a pinned default-branch commit.
 - Start multiple independent runs from one project. Choose and pin a branch for file browsing and future runs.
 - Open named project sessions in the header, reopen saved conversations and continue from recent tasks and results.
@@ -30,10 +31,7 @@
 - Verify project branch selection on the deployed app.
 
 **Model providers**
-- Add a second provider with the same tool, verification and budget contracts. Validate it on the eval suite before
-  enabling it for hosted runs.
-- Let users choose a provider and then a model from the enabled catalog on each run, including workspace runs. Save
-  both choices in run history and account for usage with that provider's pricing.
+- Run live evals for the configured OpenAI and OpenRouter models before enabling them on the hosted dashboard.
 
 **After that**
 - Grow the task suite to 50.

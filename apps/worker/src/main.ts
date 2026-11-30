@@ -1,6 +1,5 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { ClaudeBrain } from "@nanogent/brain";
-import { loadConfig, requireAnthropicApiKey } from "@nanogent/config";
+import { createModelBrain } from "@nanogent/brain";
+import { loadConfig, PROVIDER_KEYS } from "@nanogent/config";
 import { type EventSink, MIN_WAKE_SECRET_LENGTH } from "@nanogent/core";
 import {
   DaytonaSandboxProvider,
@@ -28,7 +27,13 @@ async function main(): Promise<void> {
   if (wakeSecret.length < MIN_WAKE_SECRET_LENGTH)
     throw new Error(`NANOGENT_WAKE_SECRET must be at least ${MIN_WAKE_SECRET_LENGTH} characters`);
   const config = loadConfig();
-  const apiKey = requireAnthropicApiKey(config);
+  const modelKeys = [
+    config.apiKey,
+    ...Object.values(PROVIDER_KEYS).map((name) => process.env[name]),
+  ].flatMap((key) => (key?.trim() ? [key.trim()] : []));
+  if (!modelKeys.length)
+    throw new Error("Configure at least one model provider key for the runner");
+  const brain = createModelBrain(process.env);
   const sandboxKind = process.env.NANOGENT_SANDBOX ?? "docker";
   if (sandboxKind !== "docker" && sandboxKind !== "daytona")
     throw new Error("NANOGENT_SANDBOX must be docker or daytona");
@@ -38,12 +43,11 @@ async function main(): Promise<void> {
 
   const { db, pool } = connectPostgres(databaseUrl);
   const store = new PostgresRunStore(db, [
-    apiKey,
+    ...modelKeys,
     databaseUrl,
     wakeSecret,
     ...(daytonaKey ? [daytonaKey] : []),
   ]);
-  const brain = new ClaudeBrain(new Anthropic({ apiKey, maxRetries: 0 }).beta.messages);
   const provider =
     sandboxKind === "docker"
       ? new DockerSandboxProvider()

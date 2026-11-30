@@ -1,10 +1,11 @@
 "use client";
+import type { ModelProvider } from "@nanogent/core";
 import { Play } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ProjectSession } from "@/lib/projects";
-import { modelName } from "@/lib/types";
+import { modelName, providerName } from "@/lib/types";
 import { ProviderIcon } from "./provider-icon";
 import { useRuns } from "./shell";
 import { Button } from "./ui/button";
@@ -14,14 +15,16 @@ import { Textarea } from "./ui/textarea";
 export function NewRun({
   models,
   defaultModel,
+  defaultProvider,
   maxCost,
   dailyCap,
   initialProjectId,
   projects,
   session,
 }: {
-  models: { id: string; input: number; output: number }[];
+  models: { provider: ModelProvider; id: string; input: number; output: number; label?: string }[];
   defaultModel: string;
+  defaultProvider: ModelProvider;
   maxCost: number;
   dailyCap: number;
   initialProjectId: string;
@@ -32,9 +35,12 @@ export function NewRun({
   const { allowance } = useRuns();
   const [task, setTask] = useState("");
   const [cost, setCost] = useState(Math.min(0.1, maxCost));
+  const [provider, setProvider] = useState(defaultProvider);
   const [model, setModel] = useState(defaultModel);
+  const providers = [...new Set(models.map((option) => option.provider))];
+  const choices = models.filter((option) => option.provider === provider);
   const [projectId, setProjectId] = useState(initialProjectId);
-  const pricing = models.find(({ id }) => id === model);
+  const pricing = choices.find(({ id }) => id === model);
   const [repoError, setRepoError] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -65,6 +71,7 @@ export function NewRun({
                 ...(session && { sessionId: session.id }),
                 task: form.get("task"),
                 model: form.get("model"),
+                provider,
                 maxCostUsd: Number(form.get("maxCostUsd")),
                 setupCommands: String(form.get("setupCommands") ?? "")
                   .split("\n")
@@ -246,29 +253,63 @@ export function NewRun({
               </div>
             </details>
             <div className="grid gap-6 sm:grid-cols-2">
-              <div>
-                <label className="mb-2 block text-sm font-medium" htmlFor="model">
-                  Anthropic model
-                </label>
-                <Select
-                  className="w-full"
-                  id="model"
-                  name="model"
-                  value={model}
-                  onChange={(event) => setModel(event.target.value)}
-                  aria-describedby={pricing ? "model-pricing" : undefined}
-                >
-                  {models.map(({ id }) => (
-                    <option key={id} value={id}>
-                      {modelName(id)}
-                    </option>
-                  ))}
-                </Select>
-                {pricing && (
-                  <p id="model-pricing" className="mt-2 text-xs text-muted-foreground">
-                    ${pricing.input} input / ${pricing.output} output per 1M tokens
-                  </p>
+              <div className="space-y-3">
+                {providers.length > 1 && (
+                  <div>
+                    <label className="mb-2 block text-sm font-medium" htmlFor="model-provider">
+                      Model provider
+                    </label>
+                    <Select
+                      className="w-full"
+                      id="model-provider"
+                      value={provider}
+                      disabled={pending}
+                      onChange={(event) => {
+                        const first = models.find(
+                          (option) => option.provider === event.target.value,
+                        );
+                        if (!first) return;
+                        setProvider(first.provider);
+                        setModel(first.id);
+                      }}
+                    >
+                      {providers.map((id) => (
+                        <option key={id} value={id}>
+                          {providerName[id]}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 )}
+                <div>
+                  <label className="mb-2 block text-sm font-medium" htmlFor="model">
+                    {providerName[provider]} model
+                  </label>
+                  <Select
+                    className="w-full"
+                    id="model"
+                    name="model"
+                    value={model}
+                    onChange={(event) => setModel(event.target.value)}
+                    aria-describedby={pricing ? "model-pricing" : undefined}
+                  >
+                    {choices.map(({ id, label }) => (
+                      <option key={id} value={id}>
+                        {label ?? modelName(id)}
+                      </option>
+                    ))}
+                  </Select>
+                  {pricing && (
+                    <p id="model-pricing" className="mt-2 text-xs text-muted-foreground">
+                      ${pricing.input} input / ${pricing.output} output per 1M tokens
+                      {provider === "openrouter" ? " (routing limits)" : ""}
+                    </p>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {providerName[provider]} receives task text, relevant source code and tool output
+                  for this run.
+                </p>
               </div>
               <div>
                 <label className="mb-2 block text-sm font-medium" htmlFor="maxCostUsd">

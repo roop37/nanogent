@@ -102,7 +102,6 @@ See the [security model](security.md) for current controls.
 
 ## Model selection
 
-New Run shows enabled Anthropic models with their pricing and a separate budget. The workspace session composer will
-also offer a provider choice as integrations are added. Record the model used for each run and the provider once there
-is more than one. New providers must support the tool and budget contracts and pass the same verification checks as
-the existing Claude integration.
+New Run offers a provider and model from the configured catalog. This includes direct Anthropic and OpenAI models
+and text models served through OpenRouter. The price fields are separate from the run budget. The selected provider
+and model are stored with each run. Each integration uses the same tools, budget checks and independent verification.

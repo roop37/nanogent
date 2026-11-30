@@ -2,6 +2,7 @@ import { z } from "zod";
 import { RunIdSchema } from "./ids.js";
 import {
   LimitsSchema,
+  ModelProviderSchema,
   NonNegativeNumberSchema,
   RunResultSchema,
   RunSpecSchema,
@@ -38,7 +39,13 @@ export const SandboxReadyEventSchema = event(
 );
 export const ModelResponseEventSchema = event(
   "model.response",
-  z.strictObject({ messageId: nonempty, model: nonempty, usage: UsageSchema }),
+  z.strictObject({
+    messageId: nonempty,
+    model: nonempty,
+    provider: ModelProviderSchema.optional(),
+    upstreamProvider: nonempty.max(100).optional(),
+    usage: UsageSchema,
+  }),
 );
 export const ToolCallEventSchema = event(
   "tool.call",

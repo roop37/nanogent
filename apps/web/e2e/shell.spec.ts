@@ -95,15 +95,20 @@ test("overview shows readable durations and new run shows model pricing", async 
     "Default model: claude-haiku-5-5",
   );
   await expect(page.getByLabel("Anthropic model")).toHaveValue("claude-haiku-5-5");
-  await expect(page.locator("#model-pricing")).toHaveText("$0.1 input / $0.5 output per 1M tokens");
+  await expect(page.locator("#model-pricing:visible")).toHaveText(
+    "$0.1 input / $0.5 output per 1M tokens",
+  );
   await expect(async () => {
     await page.getByLabel("Anthropic model").selectOption("claude-sonnet-5-5");
-    await expect(page.locator("#model-pricing")).toHaveText("$2 input / $10 output per 1M tokens", {
-      timeout: 1000,
-    });
+    await expect(page.locator("#model-pricing:visible")).toHaveText(
+      "$2 input / $10 output per 1M tokens",
+      {
+        timeout: 1000,
+      },
+    );
   }).toPass({ timeout: 15_000 });
   await expect(page.getByLabel("Max cost (USD)")).toHaveValue("0.1");
-  await page.getByText("Advanced", { exact: false }).click();
+  await page.locator("summary:visible").filter({ hasText: "Advanced" }).click();
   await page.getByLabel("Setup commands").focus();
   const actions = page.getByRole("button", { name: "Start run" });
   await expect(actions).toBeInViewport();
@@ -118,7 +123,10 @@ test("tabs, palette, keyboard explorer and mobile drawer", async ({ page, contex
   await context.addCookies([
     { name: "nanogent-test-session", value: "signed-in", domain: "127.0.0.1", path: "/" },
   ]);
-  await page.goto("/");
+  await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === "/api/runs"),
+    page.goto("/"),
+  ]);
   await page.keyboard.press("Control+k");
   const dialog = page.getByRole("dialog", { name: "Command palette" });
   await expect(dialog).toBeVisible();

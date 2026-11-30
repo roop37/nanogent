@@ -1,4 +1,3 @@
-import { MODEL_PRICING } from "@nanogent/config";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { NewRun } from "@/components/new-run";
@@ -28,16 +27,15 @@ export default async function Page({
     if (!session) notFound();
   }
   const config = settings();
-  const models = config.models.map((id) => {
-    const { input, output } = MODEL_PRICING[id];
-    return { id, input, output };
-  });
   const initialProjectId = project ?? projects[0]?.id ?? "";
   return (
     <NewRun
       key={session?.id ?? initialProjectId}
-      {...config}
-      models={models}
+      defaultModel={config.defaultModel}
+      defaultProvider={config.defaultProvider}
+      maxCost={config.maxCost}
+      dailyCap={config.dailyCap}
+      models={config.catalog}
       initialProjectId={initialProjectId}
       {...(session && { session })}
       projects={projects.map(({ id, fullName, branch }) => ({ id, fullName, branch }))}

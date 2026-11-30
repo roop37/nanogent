@@ -28,7 +28,8 @@ are included. The production build needs no credentials and makes no calls to Ne
 | `NANOGENT_RUNNER_URL` | Optional. The runner's wake-up endpoint, e.g. `http://203.0.113.10:8787/wake`. Without it the runner finds new runs on its next sweep |
 | `NANOGENT_WAKE_SECRET` | Optional, at least 32 characters, shared with the runner. Used to sign wake-ups |
 | `NANOGENT_ENV` | Sets the default web model to Haiku in development and Sonnet in production |
-| `NANOGENT_WEB_MODELS` | Optional comma-separated Anthropic model IDs. The first is the default. Example: `claude-sonnet-5-5,claude-haiku-5-5` |
+| `NANOGENT_WEB_MODELS` | Optional comma-separated Anthropic model IDs, or `off`. Example: `claude-sonnet-5-5,claude-haiku-5-5` |
+| `NANOGENT_OPENAI_MODELS`, `NANOGENT_OPENROUTER_MODELS` | Optional JSON model catalogs. Use the same values on the runner. |
 | `NANOGENT_DAILY_CAP_USD` | Per-user daily model-cost admission budget, default `1` USD |
 | `NANOGENT_MAX_RUN_COST_USD` | Per-run ceiling, default `1` USD, also capped by the daily budget |
 | `NEXT_TELEMETRY_DISABLED` | Optional `1` to disable Next.js telemetry |
@@ -39,14 +40,15 @@ in `.env.local`. This app uses `NEON_AUTH_BASE_URL` unchanged. Its server SDK ha
 `NEON_AUTH_COOKIE_SECRET`; create and store it through your secret manager. No auth URL alias or `NEXT_PUBLIC_*`
 credential is needed. The browser uses the same-origin `/api/auth` SDK proxy.
 
-Do not configure Anthropic or Daytona keys in Vercel. They belong only in the runner's environment. Never pass
-runner credentials or the database URL to browser code or sandbox input.
+Keep model provider and Daytona keys in the runner's environment. Vercel needs the model catalogs. Browser and
+sandbox input exclude runner credentials and the database connection.
 
 ## Limits and recovery
 
-New Run shows the allowed models and their input and output rates per million tokens. The run budget is set
-separately. Without `NANOGENT_WEB_MODELS`, only the environment's default model is offered. To enable a choice in
-production, set the list in Vercel Production and redeploy. The runner executes the selected model from the run spec.
+New Run and project sessions offer the configured providers and models. Token rates and the run budget are separate.
+The first Anthropic model is the default. With `NANOGENT_WEB_MODELS=off`, the first configured OpenAI or OpenRouter
+model becomes the default. To add a provider, evaluate its models and update the runner before adding the matching
+catalog to Vercel Production. [Runner model catalog setup](../worker/README.md#model-catalogs)
 
 Only credential-free HTTPS URLs on `github.com`, `gitlab.com`, and `bitbucket.org` are accepted. The repository must be
 public; an inaccessible repository fails during clone. No server-side fetch is made to inspect arbitrary URLs.

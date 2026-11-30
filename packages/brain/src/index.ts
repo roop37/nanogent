@@ -1,17 +1,16 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import Anthropic from "@anthropic-ai/sdk";
-import { costUsd } from "@nanogent/config";
-import {
-  type AgentContext,
-  type AgentOutcome,
-  type Brain,
-  capOutput,
-  type Usage,
-} from "@nanogent/core";
+import { compatibleModels, costUsd, PROVIDER_KEYS } from "@nanogent/config";
+import type { AgentContext, AgentOutcome, Brain, Usage } from "@nanogent/core";
+
+import { ChatCompletionsBrain } from "./chat-completions.js";
+import { runModelLoop } from "./loop.js";
 
 type StreamMethod = Anthropic["beta"]["messages"]["stream"];
 export type MessageRequest = Parameters<StreamMethod>[0];
+export { ChatCompletionsBrain };
+
 export interface MessagesClient {
   stream(
     params: MessageRequest,
@@ -19,28 +18,6 @@ export interface MessagesClient {
   ): Pick<ReturnType<StreamMethod>, "finalMessage">;
 }
 
-async function checkBudget(ctx: AgentContext): Promise<void> {
-  ctx.signal.throwIfAborted();
-  const check = ctx.budget.check();
-  if (!check.ok) {
-    const s = ctx.budget.snapshot();
-    const actual = {
-      maxTurns: s.turns,
-      maxToolCalls: s.toolCalls,
-      maxCostUsd: s.usage.costUsd,
-      maxInputTokens: s.usage.input + s.usage.cacheRead + s.usage.cacheWrite,
-      maxOutputTokens: s.usage.output,
-      maxWallClockSec: s.elapsedMs / 1000,
-      commandTimeoutSec: 0,
-      maxToolOutputBytes: 0,
-    }[check.reason];
-    await ctx.events.emit({
-      type: "budget.exceeded",
-      data: { reason: check.reason, limit: ctx.limits[check.reason], actual },
-    });
-    throw new Error(`budget: ${check.reason}`);
-  }
-}
 export class ClaudeBrain implements Brain {
   constructor(
     private readonly client: MessagesClient,
@@ -54,16 +31,14 @@ export class ClaudeBrain implements Brain {
     const history: Anthropic.Beta.Messages.BetaMessageParam[] = [...ctx.history];
     if (history.length === 0) history.push({ role: "user", content: ctx.spec.task });
     const fallback = ctx.spec.refusalFallback && !ctx.spec.model.startsWith("claude-haiku-");
-    let nudged = false;
     if (ctx.spec.refusalFallback && !fallback)
       await ctx.events.emit({
         type: "log",
         data: { level: "debug", message: "Refusal fallback is unsupported for Haiku; omitted." },
       });
-    try {
-      while (true) {
-        await checkBudget(ctx);
-        ctx.budget.recordTurn();
+    return runModelLoop(
+      ctx,
+      async () => {
         const params: MessageRequest = {
           model: ctx.spec.model,
           max_tokens: 32000,
@@ -85,115 +60,28 @@ export class ClaudeBrain implements Brain {
           costUsd: 0,
         };
         usage.costUsd = costUsd(message.model, usage);
-        ctx.budget.recordUsage(usage);
-        await ctx.events.emit({
-          type: "model.response",
-          data: { messageId: message.id, model: message.model, usage },
-        });
-        await checkBudget(ctx);
-        if (message.stop_reason === "max_tokens")
-          return { status: "failed", summary: "", failureReason: "max_tokens: truncated response" };
-        if (message.stop_reason === "refusal")
-          return {
-            status: "failed",
-            summary: "",
-            failureReason: `refusal: ${message.stop_details?.category ?? "unknown"}`,
-          };
-        if (message.stop_reason === "pause_turn") continue;
-        if (message.stop_reason === "end_turn") {
-          if (nudged)
-            return { status: "failed", summary: "", failureReason: "No submit after reminder" };
-          history.push({
-            role: "user",
-            content: "Please finish the task and call submit with the requested deliverable.",
-          });
-          nudged = true;
-          continue;
-        }
-        if (message.stop_reason !== "tool_use")
-          return {
-            status: "failed",
-            summary: "",
-            failureReason: `Unexpected stop reason: ${message.stop_reason}`,
-          };
-        const calls = message.content.filter((block) => block.type === "tool_use");
-        if (calls.length === 0) throw new Error("tool_use response has no tool calls");
-        const results: Anthropic.ToolResultBlockParam[] = [];
-        let submitted: string | undefined;
-        for (const call of calls) {
-          await checkBudget(ctx);
-          const started = performance.now();
-          const tool = ctx.tools.find((candidate) => candidate.name === call.name);
-          ctx.budget.recordToolCall();
-          await ctx.events.emit({
-            type: "tool.call",
-            data: {
-              toolCallId: call.id,
-              name: call.name,
-              risk: tool?.risk ?? "external",
-              input: JSON.parse(JSON.stringify(call.input)),
-            },
-          });
-          let output: string;
-          let isError = false;
-          try {
-            if (submitted !== undefined)
-              throw new Error("Run already submitted; subsequent tools were not executed");
-            if (!tool) throw new Error("Unknown tool");
-            const parsed = tool.inputSchema.safeParse(call.input);
-            if (!parsed.success) {
-              const fields = parsed.error.issues.map(
-                (i) => `${i.path.join(".") || "input"}: ${i.message}`,
-              );
-              throw new Error(`Invalid tool input (${fields.join("; ")})`);
-            }
-            output = await tool.run(parsed.data, {
-              runId: ctx.spec.id,
-              sandbox: ctx.sandbox,
-              limits: ctx.limits,
-              budget: ctx.budget,
-              events: ctx.events,
-              signal: ctx.signal,
-            });
-            if (call.name === "submit") submitted = output;
-          } catch (error) {
-            isError = true;
-            output = error instanceof Error ? error.message : "Tool failed";
-          }
-          const capped = capOutput(output, ctx.limits.maxToolOutputBytes);
-          results.push({
+        return {
+          messageId: message.id,
+          model: message.model,
+          provider: "anthropic",
+          usage,
+          stop: message.stop_reason,
+          refusal: message.stop_details?.category ?? "unknown",
+          calls: message.content.filter((block) => block.type === "tool_use"),
+        };
+      },
+      (text) => history.push({ role: "user", content: text }),
+      (results) =>
+        history.push({
+          role: "user",
+          content: results.map(({ id, output, isError }) => ({
             type: "tool_result",
-            tool_use_id: call.id,
-            content: capped.text,
+            tool_use_id: id,
+            content: output,
             is_error: isError,
-          });
-          await ctx.events.emit({
-            type: "tool.result",
-            data: {
-              toolCallId: call.id,
-              output: capped.text,
-              isError,
-              truncated: capped.truncated || output.includes("[truncated]"),
-              durationMs: performance.now() - started,
-            },
-          });
-          await checkBudget(ctx);
-        }
-        history.push({ role: "user", content: results });
-        if (submitted !== undefined) return { status: "submitted", summary: submitted };
-      }
-    } catch (error) {
-      return {
-        status: ctx.signal.aborted ? "canceled" : "failed",
-        summary: "",
-        failureReason:
-          error instanceof Anthropic.APIError
-            ? `model API error: ${error.status ?? "connection"}`
-            : error instanceof Error
-              ? error.message
-              : "Brain failed",
-      };
-    }
+          })),
+        }),
+    );
   }
   private async response(
     params: MessageRequest,
@@ -209,9 +97,49 @@ export class ClaudeBrain implements Brain {
           error instanceof Anthropic.InternalServerError ||
           error instanceof Anthropic.APIConnectionError ||
           error instanceof SyntaxError;
-        if (!retryable || attempt >= 1 || signal.aborted) throw error;
+        if (!retryable || attempt >= 1 || signal.aborted) {
+          if (error instanceof Anthropic.APIError)
+            throw new Error(`model API error: ${error.status ?? "connection"}`);
+          throw error;
+        }
         await delay(this.retryDelayMs * 2 ** attempt, undefined, { signal });
       }
     }
   }
+}
+
+export function createModelBrain(
+  env: Record<string, string | undefined>,
+  anthropicClient?: MessagesClient,
+  fetcher?: typeof fetch,
+): Brain {
+  const apiKey = env.NANOGENT_ANTHROPIC_API_KEY?.trim();
+  const claude = anthropicClient
+    ? new ClaudeBrain(anthropicClient)
+    : apiKey && new ClaudeBrain(new Anthropic({ apiKey, maxRetries: 0 }).beta.messages);
+  const models = new Map(
+    compatibleModels(env).map((model) => [`${model.provider}:${model.id}`, model]),
+  );
+  return {
+    async run(ctx) {
+      const provider = ctx.spec.provider ?? "anthropic";
+      if (provider === "anthropic") {
+        if (claude) return claude.run(ctx);
+        return {
+          status: "failed",
+          summary: "",
+          failureReason: "Anthropic is unavailable on this runner.",
+        };
+      }
+      const model = models.get(`${provider}:${ctx.spec.model}`);
+      const apiKey = env[PROVIDER_KEYS[provider]]?.trim();
+      if (!model || !apiKey)
+        return {
+          status: "failed",
+          summary: "",
+          failureReason: "The selected model is unavailable on this runner.",
+        };
+      return new ChatCompletionsBrain(model, apiKey, fetcher).run(ctx);
+    },
+  };
 }

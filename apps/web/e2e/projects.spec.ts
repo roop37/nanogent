@@ -43,7 +43,9 @@ test("imports projects, pins branches and starts independent runs from their sav
       await page.getByRole("button", { name: "Load more branches" }).click();
       await page.getByLabel("Project branch").selectOption(feature.branch);
       await page.getByRole("button", { name: "Pin branch" }).click();
-      await expect(page.getByText("feature/docs · 12345678")).toBeVisible();
+      await expect(
+        page.getByText("feature/docs · 12345678").filter({ visible: true }),
+      ).toBeVisible();
       await page.reload();
       await expect(page.getByRole("link", { name: "GUIDE.md" })).toBeVisible();
       const stale = await context.request.patch(`/api${publicProject}/branches`, {
@@ -55,6 +57,15 @@ test("imports projects, pins branches and starts independent runs from their sav
     await expect(page).toHaveURL(newRunPath, { timeout: 15_000 });
     await expect(page.getByLabel("Repository source")).toHaveValue(publicProjectId ?? "");
     await expect(page.getByLabel("Public repository URL")).toHaveCount(0);
+    if (index === 1) {
+      const provider = page.getByLabel("Model provider");
+      await expect(async () => {
+        await provider.selectOption("openrouter");
+        await expect(page.getByLabel("OpenRouter model")).toHaveValue("google/gemini-4-hydrogen", {
+          timeout: 1000,
+        });
+      }).toPass({ timeout: 15_000 });
+    }
     await page.getByLabel("Task", { exact: true }).fill(task);
     const [response] = await Promise.all([
       page.waitForResponse(
@@ -72,6 +83,9 @@ test("imports projects, pins branches and starts independent runs from their sav
       run: {
         projectId: publicProjectId,
         spec: {
+          ...(index === 1
+            ? { provider: "openrouter", model: "google/gemini-4-hydrogen" }
+            : { provider: "anthropic", model: "claude-haiku-5-5" }),
           task,
           repo: {
             url: "https://github.com/example/notes",
@@ -242,7 +256,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   await page.goto(projectPath);
   const second = await createSession("Release notes");
   await expect(page.getByText("No runs yet.")).toBeVisible();
-  await expect(page.getByText("feature/docs · 12345678")).toBeVisible();
+  await expect(page.getByText("feature/docs · 12345678").filter({ visible: true })).toBeVisible();
   await editors.getByRole("link", { name: "Documentation", exact: true }).click();
   await expect(page).toHaveURL(first, { timeout: 15_000 });
   await page.reload();
@@ -251,6 +265,12 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   await expect(conversation).toContainText("Fixed the addition function.");
   await expect(editors.getByRole("link", { name: "Release notes", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Continue session", exact: true }).click();
+  await expect(async () => {
+    await page.getByLabel("Model provider").selectOption("openrouter");
+    await expect(page.getByLabel("OpenRouter model")).toHaveValue("google/gemini-4-hydrogen", {
+      timeout: 1000,
+    });
+  }).toPass({ timeout: 15_000 });
   const followUpId = await submit("Summarize the earlier review");
   const followUp = await context.request.get(`/api/runs/${followUpId}`);
   expect(await followUp.json()).toMatchObject({
@@ -259,6 +279,8 @@ test("reopens named sessions and sends follow-ups with their own history and pin
       draftVersion: 4,
       spec: {
         repo: { ref: pin.commitSha },
+        provider: "openrouter",
+        model: "google/gemini-4-hydrogen",
         conversation: [
           { task: "Review the existing documentation", answer: "Fixed the addition function." },
         ],
@@ -339,7 +361,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   await pull.getByRole("combobox", { name: "Resolution", exact: true }).selectOption("keep");
   await pull.getByRole("button", { name: "Pull changes", exact: true }).click();
   await expect(page.getByText(/Pulled GitHub changes into draft version/)).toBeVisible();
-  await expect(page.getByText("main · 33333333")).toBeVisible();
+  await expect(page.getByText("main · 33333333").filter({ visible: true })).toBeVisible();
   await page.goto(filesPath);
   await expect(page.getByRole("link", { name: "UPSTREAM.md", exact: true })).toBeVisible();
   await page.getByRole("link", { name: /README\.md/ }).click();
@@ -461,7 +483,9 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   await openWork.click();
   await expect(workReview.getByText("The work branch already includes this base.")).toBeVisible();
   await workReview.getByRole("button", { name: "Close review" }).click();
-  await expect(page.getByText("main · 33333333", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("main · 33333333", { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
 
   await context.addCookies([
     { name: "nanogent-test-session", value: "empty", domain: "127.0.0.1", path: "/" },

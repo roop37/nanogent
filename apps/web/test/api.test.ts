@@ -202,6 +202,38 @@ describe("run route handlers", () => {
       (await submit(request("/api/runs", { ...input, model: "claude-opus-5-5" }))).status,
     ).toBe(400);
   });
+  it("persists enabled provider and model pairs and rejects mismatches", async () => {
+    config = settings({
+      NANOGENT_OPENAI_MODELS: JSON.stringify([
+        { id: "gpt-4.1-mini", label: "GPT-4.1 mini", input: 0.4, output: 1.6 },
+      ]),
+      NANOGENT_OPENROUTER_MODELS: JSON.stringify([
+        { id: "google/gemini-4-hydrogen", label: "Gemini 4 Hydrogen", input: 1.5, output: 7.5 },
+      ]),
+    });
+    const selected = { provider: "openrouter", model: "google/gemini-4-hydrogen" };
+    const response = await submit(request("/api/runs", { ...input, ...selected }));
+    expect(response.status).toBe(202);
+    expect(records.get((await response.json()).id)?.run.spec).toMatchObject(selected);
+    for (const provider of ["anthropic", "openai"])
+      expect((await submit(request("/api/runs", { ...input, ...selected, provider }))).status).toBe(
+        400,
+      );
+  });
+  it("can default to another provider when Anthropic is disabled", async () => {
+    config = settings({
+      NANOGENT_WEB_MODELS: "off",
+      NANOGENT_OPENAI_MODELS: JSON.stringify([
+        { id: "gpt-4.1-mini", label: "GPT-4.1 mini", input: 0.4, output: 1.6 },
+      ]),
+    });
+    const response = await submit(request("/api/runs", { ...input, model: undefined }));
+    expect(response.status).toBe(202);
+    expect(records.get((await response.json()).id)?.run.spec).toMatchObject({
+      provider: "openai",
+      model: "gpt-4.1-mini",
+    });
+  });
   it.each(["", "claude-haiku-5-5,unknown"])("rejects invalid model configuration %j", (models) => {
     expect(() => settings({ NANOGENT_WEB_MODELS: models })).toThrow(
       "Invalid web model configuration",

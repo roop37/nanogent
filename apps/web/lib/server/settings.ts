@@ -1,5 +1,11 @@
 import "server-only";
-import { DEFAULT_MODEL, ModelSchema, PRODUCTION_MODEL } from "@nanogent/config";
+import {
+  compatibleModels,
+  DEFAULT_MODEL,
+  MODEL_PRICING,
+  ModelSchema,
+  PRODUCTION_MODEL,
+} from "@nanogent/config";
 import { z } from "zod";
 export function settings(env: Record<string, string | undefined> = process.env) {
   const cap = z.coerce
@@ -20,14 +26,23 @@ export function settings(env: Record<string, string | undefined> = process.env) 
     .array(ModelSchema)
     .nonempty()
     .safeParse(configured ?? [fallbackModel]);
-  if (!parsed.success) throw new Error("Invalid web model configuration");
-  const models = [...new Set(parsed.data)];
+  if (!parsed.success && env.NANOGENT_WEB_MODELS !== "off")
+    throw new Error("Invalid web model configuration");
+  const models = parsed.success ? [...new Set(parsed.data)] : [];
+  const catalog = [
+    ...models.map((id) => ({ provider: "anthropic" as const, id, ...MODEL_PRICING[id] })),
+    ...compatibleModels(env),
+  ];
+  const first = catalog[0];
+  if (!first) throw new Error("Enable at least one web model");
   return {
     environment: production ? "prod" : "dev",
     dailyCap: cap.data,
     maxCost: Math.min(max.data, cap.data),
-    defaultModel: parsed.data[0] ?? fallbackModel,
+    defaultModel: first.id,
+    defaultProvider: first.provider,
     models,
+    catalog,
   };
 }
 export function testMode(env: Record<string, string | undefined> = process.env) {

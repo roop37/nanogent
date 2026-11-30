@@ -1,10 +1,11 @@
 import "server-only";
-import { ModelSchema } from "@nanogent/config";
 import {
   ConversationSchema,
   createRunId,
   DEFAULT_LIMITS,
   type DraftSnapshot,
+  ModelIdSchema,
+  ModelProviderSchema,
   RunIdSchema,
   type RunSpec,
   RunSpecSchema,
@@ -45,7 +46,8 @@ const submissionFields = {
   task: z.string().trim().min(1).max(12000),
   verifyCommand: z.string().trim().min(1).max(2000).optional(),
   setupCommands: z.array(z.string().trim().min(1).max(2000)).max(10).default([]),
-  model: ModelSchema.optional(),
+  model: ModelIdSchema.optional(),
+  provider: ModelProviderSchema.optional(),
   maxCostUsd: z.number().finite().positive(),
 };
 export const submissionSchema = z.union([
@@ -111,8 +113,13 @@ export function createApi(deps: ApiDependencies) {
         if (!parsed.success)
           throw new HttpError(400, "Check the repository, task, commands, model, and cost limit.");
         const data = parsed.data;
-        const model = data.model ?? config.defaultModel;
-        if (!config.models.includes(model) || data.maxCostUsd > config.maxCost)
+        const provider = data.provider ?? (data.model ? "anthropic" : config.defaultProvider);
+        const model =
+          data.model ?? config.catalog.find((option) => option.provider === provider)?.id;
+        if (
+          !config.catalog.some((option) => option.provider === provider && option.id === model) ||
+          data.maxCostUsd > config.maxCost
+        )
           throw new HttpError(400, "Model or cost limit is not allowed.");
         projectId = "projectId" in data ? data.projectId : undefined;
         sessionId = "sessionId" in data ? data.sessionId : undefined;
@@ -130,6 +137,7 @@ export function createApi(deps: ApiDependencies) {
           setupCommands: data.setupCommands,
           ...(data.verifyCommand ? { verifyCommand: data.verifyCommand } : {}),
           model,
+          provider,
           effort: "medium",
           refusalFallback: false,
           limits: { ...DEFAULT_LIMITS, maxCostUsd: data.maxCostUsd },

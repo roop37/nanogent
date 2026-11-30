@@ -12,7 +12,9 @@ not put them in the repository.
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `NANOGENT_DATABASE_URL` | Postgres connection URL | required |
-| `NANOGENT_ANTHROPIC_API_KEY` | Claude API key; never passed to a sandbox | required |
+| `NANOGENT_ANTHROPIC_API_KEY` | Required for Anthropic runs | |
+| `NANOGENT_OPENAI_API_KEY` | Required for OpenAI runs | |
+| `NANOGENT_OPENROUTER_API_KEY` | Required for OpenRouter runs | |
 | `NANOGENT_WAKE_SECRET` | Shared with the web app; at least 32 characters | required |
 | `NANOGENT_ENV` | `development`, `test` or `production` | `development` |
 | `NANOGENT_SANDBOX` | `docker` or `daytona` | `docker` |
@@ -22,7 +24,42 @@ not put them in the repository.
 | `NANOGENT_SWEEP_SEC` | Idle look-up interval | `900` |
 | `NANOGENT_DRAIN_SEC` | Time given to running runs on shutdown | `300` |
 
-The model for each run comes from the saved run spec. The web app validates it against its configured model list.
+The runner needs at least one provider key. The web app validates the submitted provider and model pair against its
+configured catalog. The runner reads the choice from the saved run spec.
+
+### Model catalogs
+
+Set `NANOGENT_OPENAI_MODELS` and `NANOGENT_OPENROUTER_MODELS` as JSON arrays on both the runner and Vercel.
+Each entry has `id`, `label`, `input` and `output`. Rates are USD per million tokens. Direct OpenAI can specify
+`cacheRead` and `cacheWrite`. OpenRouter uses `input` and `output` as routing price ceilings and records the cost
+reported for each request.
+
+Example value for `NANOGENT_OPENAI_MODELS`:
+
+```json
+[{"id":"gpt-4.1-mini","label":"GPT-4.1 mini","input":0.4,"output":1.6,"cacheRead":0.1}]
+```
+
+Example value for `NANOGENT_OPENROUTER_MODELS`:
+
+```json
+[{"id":"google/gemini-4-hydrogen","label":"Gemini 4 Hydrogen","input":1.5,"output":7.5},{"id":"deepseek/deepseek-v3.2","label":"DeepSeek V3.2","input":0.3,"output":0.8}]
+```
+
+Choose text models with Chat Completions function calling. OpenRouter only uses routes compatible with the
+requested pricing and data collection settings. Check each model's current support and pricing, then run a live
+eval from a configured environment before exposing it on Vercel.
+[OpenAI model docs](https://developers.openai.com/api/docs/models), [OpenRouter model catalog](https://openrouter.ai/models),
+[OpenRouter routing settings](https://openrouter.ai/docs/guides/routing/provider-selection).
+
+```sh
+pnpm eval --tasks evals/baseline --provider openai --model gpt-4.1-mini --max-cost 0.15
+pnpm eval --tasks evals/baseline --provider openrouter --model google/gemini-4-hydrogen --max-cost 0.15
+```
+
+These commands make paid model requests. Enable the catalog on Vercel after validating the selected models and
+updating the runner. Keep provider keys in the runner environment.
+
 
 ## Running
 

@@ -19,6 +19,9 @@ export default defineConfig({
       NANOGENT_ENV: "test",
       NANOGENT_WEB_TEST_MODE: "1",
       NANOGENT_WEB_MODELS: "claude-haiku-5-5,claude-sonnet-5-5",
+      NANOGENT_OPENROUTER_MODELS: JSON.stringify([
+        { id: "google/gemini-4-hydrogen", label: "Gemini 4 Hydrogen", input: 1.5, output: 7.5 },
+      ]),
       NEXT_TELEMETRY_DISABLED: "1",
       NANOGENT_DAILY_CAP_USD: "1",
       NANOGENT_MAX_RUN_COST_USD: "1",

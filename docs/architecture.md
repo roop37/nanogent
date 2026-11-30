@@ -44,7 +44,7 @@ flowchart LR
   Runner -->|reads queued runs| Postgres
   Runner --> Executor
   Executor --> Sandbox[Docker sandbox]
-  Executor --> ClaudeBrain
+  Executor --> Model[Model adapters]
   Executor -- events and result --> Postgres
 ```
 
@@ -182,3 +182,17 @@ changes and requires explicit text conflict resolutions. The new base tree suppl
 commit has the published work head and new base as parents, and the app updates only the work ref without force.
 It rechecks both refs under the work-branch lock, saves the intended SHA before writing, and can confirm the update
 if the ref was written but the response was interrupted. Session draft versions and pinned run refs stay separate.
+
+
+## Model providers
+
+The runner chooses an adapter from the saved provider and model. Older runs default to Anthropic. The Anthropic
+adapter uses the Messages SDK. OpenAI and OpenRouter use Chat Completions with fixed provider endpoints. A shared
+loop applies tool validation, the permission registry, cancellation and cumulative budget checks. OpenRouter reasoning
+and function calls stay in the conversation for subsequent turns. The transcript sent to the provider stays in memory.
+
+The dashboard validates provider and model pairs against its server catalog. The runner checks the same additional
+catalog before calling a provider. OpenAI usage is priced from configured token rates, including cached input.
+OpenRouter reports the request cost and routed provider. Requests supply routing price limits and disallow data
+collection. HTTP failures have bounded time and expose only a status or a generic error. Provider credentials stay
+on the runner and are included in event redaction.

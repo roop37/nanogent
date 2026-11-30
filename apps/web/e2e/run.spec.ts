@@ -50,7 +50,7 @@ test("signed-in submission streams events, survives reload, and shows a verified
   await page.getByLabel("Public repository URL").fill("https://github.com/example/calc");
   await page.getByLabel("Task", { exact: true }).fill("Fix the addition function");
   await page.getByLabel("Anthropic model").selectOption("claude-sonnet-5-5");
-  await page.getByText("Advanced", { exact: false }).click();
+  await page.locator("summary:visible").filter({ hasText: "Advanced" }).click();
   await page.getByLabel("Verify command").fill("npm test");
   const submission = page.waitForResponse(
     (response) =>
@@ -61,10 +61,14 @@ test("signed-in submission streams events, survives reload, and shows a verified
   expect(submitted.status()).toBe(202);
   const { id } = await submitted.json();
   await expect(page).toHaveURL(`/runs/${id}`, { timeout: 15000 });
-  await expect(page.locator(".run-metrics").getByText("Sonnet 5.5", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("main").locator(".run-metrics").getByText("Sonnet 5.5", { exact: true }),
+  ).toBeVisible();
   const activity = page.getByRole("region", { name: "Activity", exact: true });
   await expect(activity.getByText("$ npm test", { exact: true })).toBeVisible();
-  await expect(page.locator(".run-header").getByText("running", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("main").locator(".run-header").getByText("running", { exact: true }),
+  ).toBeVisible();
   await activity.getByRole("button", { name: "Show all 18 lines" }).click();
   await expect(activity.getByText("Test 18: addition failed", { exact: false })).toBeVisible();
   await activity.getByRole("button", { name: "Show less" }).click();
@@ -76,11 +80,13 @@ test("signed-in submission streams events, survives reload, and shows a verified
   await expect(notice).toBeVisible();
   finish = true;
   await notice.getByRole("button", { name: "Retry now" }).click();
-  await expect(page.locator(".verification-badge")).toHaveText("Verified");
+  await expect(page.getByRole("main").locator(".verification-badge")).toHaveText("Verified");
   await expect(activity.getByText("Turn 1", { exact: true })).toBeVisible();
   await expect(activity.getByText("str_replace calc.js", { exact: true })).toBeVisible();
   await expect(activity.getByText("Updated calc.js", { exact: false })).toBeVisible();
-  await expect(page.getByLabel("Verification details")).toContainText("1 test passed");
+  await expect(page.getByRole("region", { name: "Verification details" })).toContainText(
+    "1 test passed",
+  );
   const diff = page.getByRole("region", { name: "Diff", exact: true });
   await expect(diff).toContainText("export const add = (a, b) => a + b;");
   await diff.getByRole("button", { name: "Split", exact: true }).click();
@@ -93,7 +99,7 @@ test("signed-in submission streams events, survives reload, and shows a verified
   );
   await expect(page.getByRole("button", { name: "Cancel run", exact: true })).toHaveCount(0);
   await page.reload();
-  await expect(page.locator(".verification-badge")).toHaveText("Verified");
+  await expect(page.getByRole("main").locator(".verification-badge")).toHaveText("Verified");
   await expect(activity.getByText("str_replace calc.js", { exact: true })).toHaveCount(1);
   await expect(activity.locator(".timeline-step")).toHaveCount(8);
   expect(errors).toEqual([]);
@@ -104,7 +110,9 @@ test("signed-in submission streams events, survives reload, and shows a verified
   await expect(diff).toBeVisible();
   await expect(diff.getByRole("button", { name: "Split", exact: true })).toBeDisabled();
   await page.getByRole("tab", { name: "Verify", exact: true }).click();
-  await expect(page.getByLabel("Verification details")).toContainText("1 test passed");
+  await expect(page.getByRole("region", { name: "Verification details" })).toContainText(
+    "1 test passed",
+  );
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole("link", { name: "example/calc", exact: true }).click();
   await expect(
@@ -132,7 +140,9 @@ test("a written result opens above the activity and can be copied", async ({ pag
   await page.goto(verifiedRunPath);
   const result = page.getByRole("region", { name: "Result", exact: true });
   await expect(result).toContainText("Preview the first ten rows.");
-  await expect(page.locator(".verification-badge")).toHaveText("No verification configured");
+  await expect(page.getByRole("main").locator(".verification-badge")).toHaveText(
+    "No verification configured",
+  );
   await result.getByRole("button", { name: "Copy result" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(plan);
   await page.getByRole("button", { name: "View activity" }).click();
@@ -168,7 +178,9 @@ test("an active run can be canceled with confirmation and the keyboard shortcut"
   await page.keyboard.press("Control+.");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Confirm cancel" }).click();
-  await expect(page.locator(".run-header").getByText("canceled", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("main").locator(".run-header").getByText("canceled", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel run", exact: true })).toHaveCount(0);
 });
 
@@ -183,7 +195,7 @@ test("a running snapshot stays available across resize, reload and offline recov
   await page.goto(runningRunPath);
   const diff = page.getByRole("region", { name: "Diff", exact: true });
   await expect(diff).toContainText("withCredentials: true");
-  const clock = page.locator(".run-metrics dd").first();
+  const clock = page.getByRole("main").locator(".run-metrics dd").first();
   const divider = page.getByRole("separator", { name: "Resize activity and changes" });
   const original = await divider.getAttribute("aria-valuenow");
   await divider.focus();
@@ -225,7 +237,7 @@ test("large patches, file navigation, events and panel controls", async ({ page,
   await expect(diff.locator(".diff-code")).toBeVisible();
   await page.getByRole("tab", { name: "Events", exact: true }).click();
   await page.getByLabel("Filter events by type").selectOption("verify.result");
-  await expect(page.locator(".raw-events > li")).toHaveCount(1);
+  await expect(page.getByRole("main").locator(".raw-events > li")).toHaveCount(1);
   await page.getByRole("button", { name: "Collapse panel" }).click();
   await expect(page.getByLabel("Filter events by type")).not.toBeVisible();
   await page.getByRole("button", { name: "Expand panel" }).click();
