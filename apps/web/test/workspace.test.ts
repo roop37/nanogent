@@ -68,17 +68,17 @@ describe("run navigation", () => {
       [-60, "just now"],
     ] as const)
       expect(relativeTime(new Date(now - seconds * 1000).toISOString(), now)).toBe(label);
-    expect(relativeTime("bad", now)).toBe("—");
+    expect(relativeTime("bad", now)).toBe("-");
   });
   it("matches task, repository and id with fuzzy subsequences", () => {
     expect(filterRuns(runs, "crsr pgn")[0]?.spec.task).toContain("cursor pagination");
     expect(filterRuns(runs, "acme/cli")).toHaveLength(3);
     expect(filterRuns(runs, runs[0]?.spec.id ?? "")).toContain(runs[0]);
     expect(filterRuns(runs, "zzz-nothing")).toEqual([]);
-    expect(paletteMatch("New run", "nw rn")).toBe(true);
+    expect(paletteMatch("New task", "nw tsk")).toBe(true);
   });
   it("opens unique tabs, updates titles, closes to neighbours and tolerates invalid storage", () => {
-    const first = { href: "/runs/new", title: "New run" };
+    const first = { href: "/runs/new", title: "New task" };
     const second = { href: `/runs/${runs[0]?.spec.id}`, title: "Working" };
     let tabs = tabReducer([], { type: "open", tab: first });
     tabs = tabReducer(tabs, { type: "open", tab: second });

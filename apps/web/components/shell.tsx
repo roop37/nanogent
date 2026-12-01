@@ -1,21 +1,24 @@
 "use client";
 import {
   ChevronDown,
-  Files,
+  Columns3,
+  Gauge,
+  House,
+  List,
+  LogOut,
   Menu,
   MessagesSquare,
+  PanelLeft,
   PanelLeftClose,
   Plus,
-  Search,
+  Settings,
   Square,
-  Terminal,
-  Wifi,
-  WifiOff,
+  Table2,
   X,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   type CSSProperties,
   createContext,
@@ -28,26 +31,28 @@ import {
 } from "react";
 import { visiblePolling } from "@/lib/polling";
 import type { Project } from "@/lib/projects";
+import { useSettings, viewLabels, views } from "@/lib/settings";
+import { costLevel } from "@/lib/timeline";
 import { active, modelName, money, type RunView } from "@/lib/types";
 import {
   closeDestination,
   type EditorTab,
   filterRuns,
-  groupRuns,
   paletteMatch,
   readTabs,
-  relativeTime,
-  repoName,
+  tabHref,
   tabReducer,
 } from "@/lib/workspace";
+import { Brand } from "./brand";
 import { StatusDot } from "./status";
+import { TaskNavigation, WorkspaceNavigation } from "./task-navigation";
 import { Button } from "./ui/button";
-import { Dialog, Kbd, Popover, Select, Toast, Tooltip } from "./ui/primitives";
+import { Dialog, Kbd, Popover, Select, Toast } from "./ui/primitives";
 
 const Palette = dynamic(() => import("./palette").then((m) => m.Palette));
 
 type Allowance = { activeCount: number; charged: number };
-type Config = { dailyCap: number; maxCost: number; defaultModel: string; environment: string };
+type Config = { dailyCap: number; maxCost: number; defaultModel: string };
 const RunsContext = createContext<{
   runs: RunView[];
   clock: number;
@@ -55,6 +60,7 @@ const RunsContext = createContext<{
   connected: boolean;
   online: boolean;
   openEditor: (tab: EditorTab) => void;
+  maxCost: number;
 }>({
   runs: [],
   clock: 0,
@@ -62,6 +68,7 @@ const RunsContext = createContext<{
   connected: true,
   online: true,
   openEditor: () => {},
+  maxCost: 0.1,
 });
 export const useRuns = () => useContext(RunsContext);
 export function Shell({
@@ -85,6 +92,8 @@ export function Shell({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const newTaskQuery = pathname === "/runs/new" ? searchParams.toString() : "";
   const [runs, setRuns] = useState(initial);
   const [allowance, setAllowance] = useState(initialAllowance);
   const [connected, setConnected] = useState(initialConnected);
@@ -93,13 +102,15 @@ export function Shell({
   const [clock, setClock] = useState(initialTime);
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const [width, setWidth] = useState(280);
+  const { settings, update } = useSettings();
+  const width = settings.sidebarWidth;
   const [palette, setPalette] = useState(false);
   const [query, setQuery] = useState("");
   const [tabs, setTabs] = useState<EditorTab[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [message, setMessage] = useState("");
   const tabsKey = `nanogent-tabs:${user.id}`;
+  const [accountOpen, setAccountOpen] = useState(false);
   const dismiss = useCallback(() => setMessage(""), []);
   const runsRef = useRef(runs);
   runsRef.current = runs;
@@ -112,7 +123,22 @@ export function Shell({
   const newRunHref = runProjectId
     ? `/runs/new?${new URLSearchParams({ project: runProjectId, ...(sessionId && { session: sessionId }) })}`
     : "/runs/new";
-  const groups = groupRuns(runs, clock);
+  const home = pathname === "/";
+  const creating = pathname === "/runs/new";
+  const detail = pathname.startsWith("/runs/") && !creating;
+  const closeDrawer = () => {
+    setDrawer(false);
+    setAccountOpen(false);
+  };
+  const openPalette = () => {
+    closeDrawer();
+    setQuery("");
+    setPalette(true);
+  };
+  const toggleSidebar = useCallback(() => {
+    if (window.matchMedia("(max-width: 899px)").matches) setDrawer((open) => !open);
+    else setCollapsed((hidden) => !hidden);
+  }, []);
   useEffect(() => {
     const update = () => {
       setOnline(navigator.onLine);
@@ -126,6 +152,14 @@ export function Shell({
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
     };
+  }, []);
+  useEffect(() => {
+    const mobile = window.matchMedia("(max-width: 899px)");
+    const closeOnDesktop = () => {
+      if (!mobile.matches) setDrawer(false);
+    };
+    mobile.addEventListener("change", closeOnDesktop);
+    return () => mobile.removeEventListener("change", closeOnDesktop);
   }, []);
   const navigate = (href: string) => {
     setDrawer(false);
@@ -142,18 +176,19 @@ export function Shell({
   }, [tabsKey]);
   const openEditor = useCallback(
     (tab: EditorTab) => {
-      if (hydrated) setTabs((prior) => tabReducer(prior, { type: "open", tab }));
+      if (hydrated && settings.openTasksAsTabs)
+        setTabs((prior) => tabReducer(prior, { type: "open", tab }));
     },
-    [hydrated],
+    [hydrated, settings.openTasksAsTabs],
   );
   useEffect(() => {
     if (!pathname.startsWith("/runs/")) return;
     const title =
       pathname === "/runs/new"
-        ? "New run"
-        : (current?.spec.task ?? pathname.split("/").at(-1) ?? "Run");
-    openEditor({ href: pathname, title });
-  }, [pathname, current?.spec.task, openEditor]);
+        ? "New task"
+        : (current?.spec.task ?? pathname.split("/").at(-1) ?? "Task");
+    openEditor({ href: pathname, title, ...(newTaskQuery && { search: `?${newTaskQuery}` }) });
+  }, [pathname, current?.spec.task, newTaskQuery, openEditor]);
   useEffect(() => {
     if (hydrated) {
       try {
@@ -206,8 +241,7 @@ export function Shell({
         setPalette((p) => !p);
       } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
         event.preventDefault();
-        if (window.innerWidth < 900) setDrawer((p) => !p);
-        else setCollapsed((p) => !p);
+        toggleSidebar();
       } else if (
         !editing &&
         !event.metaKey &&
@@ -224,9 +258,10 @@ export function Shell({
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [router, palette, drawer, newRunHref]);
+  }, [router, palette, drawer, newRunHref, toggleSidebar]);
   async function signOut() {
     setPalette(false);
+    setAccountOpen(false);
     try {
       const { authClient } = await import("@/lib/auth-client");
       const result = await authClient.signOut();
@@ -245,428 +280,368 @@ export function Shell({
     if (pathname === tab.href) router.push(closeDestination(tabs, tab.href));
   }
   const commands = [
-    { label: "New run", hint: "N", icon: Plus, action: () => navigate(newRunHref) },
+    { label: "New task", hint: "N", icon: Plus, action: () => navigate(newRunHref) },
+    { label: "Go to Home", hint: "", icon: House, action: () => navigate("/") },
+    { label: "Open Settings", hint: "", icon: Settings, action: () => navigate("/settings") },
+    ...views.map((view, index) => ({
+      label: `Switch view to ${viewLabels[view]}`,
+      hint: "",
+      icon: [Table2, Columns3, List][index] ?? List,
+      action: () => {
+        update({ view });
+        navigate("/");
+      },
+    })),
+    {
+      label: "Toggle density",
+      hint: "",
+      icon: Gauge,
+      action: () => {
+        update({ density: settings.density === "compact" ? "comfortable" : "compact" });
+        setPalette(false);
+      },
+    },
     {
       label: "Toggle sidebar",
       hint: "⌘ / Ctrl B",
-      icon: PanelLeftClose,
+      icon: PanelLeft,
       action: () => {
-        if (window.innerWidth < 900) setDrawer((p) => !p);
-        else setCollapsed((p) => !p);
+        toggleSidebar();
         setPalette(false);
       },
     },
     ...(current && active(current.state) && !current.cancelRequested
-      ? [{ label: "Cancel current run", hint: "", icon: Square, action: cancel }]
+      ? [{ label: "Cancel current task", hint: "", icon: Square, action: cancel }]
       : []),
-    { label: "Sign out", hint: "", icon: Terminal, action: signOut },
+    { label: "Sign out", hint: "", icon: LogOut, action: signOut },
   ].filter((c) => paletteMatch(c.label, query));
   const matches = filterRuns(runs, query);
-  function sidebar() {
+  const title = home
+    ? "Home"
+    : creating
+      ? "New task"
+      : pathname === "/templates"
+        ? "Templates"
+        : pathname === "/settings"
+          ? "Settings"
+          : (tabs.find((tab) => tab.href === pathname)?.title ??
+            current?.spec.task.split("\n")[0] ??
+            currentProject?.fullName ??
+            (detail ? "Task" : "Projects"));
+  const initials = user.name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
+  const budget = costLevel(allowance?.charged ?? 0, config.dailyCap);
+
+  function sidebar(mobile = false) {
     return (
       <>
-        <div className="flex h-12 shrink-0 items-center justify-between px-4">
-          <Link
-            href="/"
-            onClick={() => setDrawer(false)}
-            className="text-[11px] font-medium tracking-widest"
-          >
-            RUNS
+        <div className="sidebar-brand">
+          <Link href="/" className="wordmark" onClick={closeDrawer}>
+            <Brand />
           </Link>
-          <button
-            type="button"
-            aria-label="Collapse sidebar"
-            className="hidden rounded p-1 hover:bg-accent min-[900px]:block"
-            onClick={() => {
-              setCollapsed(true);
-              setDrawer(false);
-            }}
-          >
-            <PanelLeftClose size={15} />
-          </button>
-        </div>
-        {projects && (
-          <nav
-            aria-label="Projects"
-            className="mb-3 max-h-36 shrink-0 overflow-auto border-b px-3 pb-3"
-          >
-            <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
-              <h2>Projects</h2>
-              <Link
-                prefetch={false}
-                onClick={() => setDrawer(false)}
-                href="/projects"
-                className="flex items-center gap-1 rounded p-1 hover:bg-accent"
-              >
-                <Plus size={14} aria-hidden="true" /> Import projects
-              </Link>
-            </div>
-            {projects.map((project) => (
-              <Link
-                prefetch={false}
-                className="block truncate rounded px-2 py-1.5 hover:bg-accent aria-[current=page]:bg-selected"
-                key={project.id}
-                href={`/projects/${project.id}`}
-                onClick={() => setDrawer(false)}
-                aria-current={currentProject?.id === project.id ? "page" : undefined}
-                title={project.fullName}
-              >
-                {project.fullName}
-              </Link>
-            ))}
-          </nav>
-        )}
-        <div className="px-3 pb-4">
-          <Button
-            variant="outline"
-            className="w-full justify-start"
-            onClick={() => navigate(newRunHref)}
-          >
-            <Plus />
-            New run<Kbd>N</Kbd>
-          </Button>
-        </div>
-        {!connected && (
-          <output className="px-4 py-2 text-warning text-xs">
-            {online
-              ? "Connection interrupted. Retrying shortly."
-              : "You are offline. Reconnecting when the connection returns."}
+          {!mobile && (
             <button
               type="button"
-              className="mt-1 block underline"
-              onClick={() => setRetry((value) => value + 1)}
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar (⌘ / Ctrl B)"
+              className="quiet-icon"
+              onClick={() => setCollapsed(true)}
             >
-              Retry now
+              <PanelLeftClose size={16} />
             </button>
-          </output>
-        )}
-        <nav
-          aria-label="Run explorer"
-          className="sidebar-scroll"
-          onKeyDown={(event) => {
-            if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-            const links = Array.from(
-              event.currentTarget.querySelectorAll<HTMLAnchorElement>("a[data-run]"),
-            ).filter((link) => link.getClientRects().length > 0);
-            const index = links.indexOf(document.activeElement as HTMLAnchorElement);
-            const next =
-              event.key === "Home"
-                ? 0
-                : event.key === "End"
-                  ? links.length - 1
-                  : (index + (event.key === "ArrowDown" ? 1 : -1) + links.length) % links.length;
-            event.preventDefault();
-            links[next]?.focus();
-          }}
-        >
-          {runs.length === 0 && connected ? (
-            <div className="px-4 text-muted-foreground">
-              <p className="mb-3">Your runs will appear here.</p>
-              <Button variant="ghost" onClick={() => navigate(newRunHref)}>
-                New run
-              </Button>
+          )}
+        </div>
+        <div className="sidebar-create">
+          <Button
+            asChild
+            variant={
+              home || pathname.startsWith("/runs/") || pathname.startsWith("/projects") || mobile
+                ? "outline"
+                : "primary"
+            }
+          >
+            <Link
+              href={newRunHref}
+              onClick={closeDrawer}
+              aria-label="New task"
+              aria-keyshortcuts="N"
+            >
+              <Plus aria-hidden />
+              New task
+              <Kbd>N</Kbd>
+            </Link>
+          </Button>
+        </div>
+        <WorkspaceNavigation pathname={pathname} projects={projects} close={closeDrawer} />
+        <TaskNavigation
+          runs={runs}
+          clock={clock}
+          pathname={pathname}
+          close={closeDrawer}
+          find={openPalette}
+        />
+        <div className="sidebar-account">
+          {!connected && (
+            <output className="connection-message">
+              {online ? "Connection interrupted." : "You are offline."}
+              <button type="button" onClick={() => setRetry((value) => value + 1)}>
+                Retry
+              </button>
+            </output>
+          )}
+          <Popover
+            label="Account"
+            open={accountOpen && mobile === drawer}
+            onOpenChange={setAccountOpen}
+            trigger={
+              <button type="button" aria-label="Account menu" className="account-trigger">
+                <span className="account-avatar" aria-hidden>
+                  {initials}
+                </span>
+                <span className="truncate">{user.name}</span>
+                <ChevronDown size={14} aria-hidden />
+              </button>
+            }
+          >
+            <div className="account-menu">
+              <p className="font-semibold">{user.name}</p>
+              <p className="mb-3 break-all text-xs text-muted-foreground">{user.email}</p>
+              <Link
+                href="/settings"
+                onClick={() => {
+                  setAccountOpen(false);
+                  closeDrawer();
+                }}
+              >
+                <Settings size={15} /> Settings
+              </Link>
+              <button type="button" onClick={signOut}>
+                <LogOut size={15} /> Sign out
+              </button>
             </div>
-          ) : runs.length > 0 ? (
-            <>
-              {renderGroup("Active", groups.active)}
-              {renderGroup("Today", groups.today)}
-              {renderGroup("Earlier", groups.earlier)}
-            </>
-          ) : null}
-        </nav>
-        <button
-          type="button"
-          className="flex items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground hover:bg-accent"
-          onClick={() => {
-            setDrawer(false);
-            setQuery("");
-            setPalette(true);
-          }}
-        >
-          <Search size={14} /> Find a run{" "}
-          <span className="ml-auto">
-            <Kbd>⌘ / Ctrl K</Kbd>
-          </span>
-        </button>
+          </Popover>
+        </div>
       </>
     );
   }
-  function renderGroup(title: string, list: RunView[]) {
-    return (
-      <details aria-label={title} open>
-        <summary className="flex h-7 items-center gap-1 px-3 text-[11px] text-muted-foreground">
-          <ChevronDown size={12} />
-          {title}
-          <span className="ml-auto font-mono">{list.length}</span>
-        </summary>
-        {!list.length && <p className="px-5 py-2 text-xs text-muted-foreground">No runs</p>}
-        {list.map((run) => (
-          <Link
-            data-run
-            key={run.spec.id}
-            href={`/runs/${run.spec.id}`}
-            className="run-row"
-            aria-current={pathname === `/runs/${run.spec.id}` ? "page" : undefined}
-            onClick={() => setDrawer(false)}
-            title={`${run.spec.task}\n${run.state === "awaiting_approval" ? "blocked" : run.state}`}
-          >
-            <span className="pt-1">
-              <StatusDot state={run.state} />
-            </span>
-            <div className="min-w-0">
-              <div className="run-row-title">{run.spec.task.split("\n")[0]}</div>
-              <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                <span className="truncate">{repoName(run)}</span>
-                <time className="ml-auto shrink-0" dateTime={run.createdAt}>
-                  {relativeTime(run.createdAt, clock)}
-                </time>
-                <span className="shrink-0 font-mono">{money(run.progress.costUsd)}</span>
-              </div>
-              <span className="sr-only">
-                {run.state === "awaiting_approval" ? "blocked" : run.state}
-              </span>
-            </div>
-          </Link>
-        ))}
-      </details>
-    );
-  }
-  const account = (
-    <Popover
-      trigger={
-        <button
-          type="button"
-          aria-label="Account menu"
-          className="grid size-8 place-items-center rounded-full border border-input bg-selected text-xs"
-        >
-          {user.name.slice(0, 2).toUpperCase()}
-        </button>
-      }
-    >
-      <p className="font-medium">{user.name}</p>
-      <p className="mb-3 text-xs text-muted-foreground">{user.email}</p>
-      <Button variant="ghost" onClick={signOut}>
-        Sign out
-      </Button>
-    </Popover>
-  );
   return (
-    <RunsContext.Provider value={{ runs, clock, allowance, connected, online, openEditor }}>
+    <RunsContext.Provider
+      value={{ runs, clock, allowance, connected, online, openEditor, maxCost: config.maxCost }}
+    >
       <div className="workspace">
         <header className="mobile-topbar">
-          <button type="button" aria-label="Open runs menu" onClick={() => setDrawer(true)}>
-            <Menu size={20} />
-          </button>
-          <Select
-            aria-label="Switch editor tab"
-            className="min-w-0 flex-1 border-0 bg-transparent"
-            value={pathname}
-            onChange={(e) => navigate(e.target.value)}
-          >
-            <option value="/">Recent runs</option>
-            {!tabs.some((t) => t.href === pathname) && pathname !== "/" && (
-              <option value={pathname}>
-                {current?.spec.task ??
-                  currentProject?.fullName ??
-                  (pathname === "/projects" ? "Projects" : "New run")}
-              </option>
-            )}
-            {tabs.map((tab) => (
-              <option key={tab.href} value={tab.href}>
-                {tab.title}
-              </option>
-            ))}
-          </Select>
-          {pathname !== "/" && (
-            <button
-              type="button"
-              aria-label="Close current tab"
-              onClick={() => closeTab({ href: pathname, title: "" })}
-            >
-              <X size={15} />
-            </button>
-          )}
           <button
             type="button"
-            aria-label="Open command palette"
-            onClick={() => {
-              setQuery("");
-              setPalette(true);
-            }}
+            className="quiet-icon"
+            aria-label="Open sidebar"
+            onClick={() => setDrawer(true)}
           >
-            <Search size={18} />
+            <Menu size={20} />
           </button>
-          {account}
+          <span className="mobile-title">{title}</span>
+          {!creating && (
+            <Button
+              asChild
+              size="sm"
+              variant={home && !runs.length && connected ? "ghost" : "primary"}
+            >
+              <Link href={newRunHref}>
+                <Plus /> New task
+              </Link>
+            </Button>
+          )}
         </header>
         <div className="workspace-body">
-          <aside className="activity-bar">
-            <Link
-              href="/"
-              className="grid h-12 place-items-center text-link"
-              aria-label="Nanogent home"
-            >
-              <Terminal size={22} />
-            </Link>
-            <Tooltip label="Runs (⌘ / Ctrl B)">
-              <Link
-                href="/"
-                aria-label="Runs"
-                onClick={() => setCollapsed(false)}
-                className="activity-item"
-                data-active={pathname !== "/runs/new"}
-              >
-                <Files size={23} />
-              </Link>
-            </Tooltip>
-            <Tooltip label="New run (N)">
-              <Link
-                href={newRunHref}
-                aria-label="New run"
-                className="activity-item"
-                data-active={pathname === "/runs/new"}
-              >
-                <Plus size={23} />
-              </Link>
-            </Tooltip>
-            <Tooltip label="Command palette (⌘ / Ctrl K)">
-              <button
-                type="button"
-                aria-label="Open command palette"
-                className="activity-item"
-                onClick={() => {
-                  setQuery("");
-                  setPalette(true);
-                }}
-              >
-                <Search size={21} />
-              </button>
-            </Tooltip>
-            <div className="mt-auto pb-3">{account}</div>
-          </aside>
           {!collapsed && (
             <aside className="sidebar" style={{ "--sidebar-width": `${width}px` } as CSSProperties}>
               {sidebar()}
               <hr
                 aria-label="Resize sidebar"
                 aria-orientation="vertical"
-                aria-valuemin={220}
-                aria-valuemax={420}
+                aria-valuemin={240}
+                aria-valuemax={320}
                 aria-valuenow={width}
                 tabIndex={0}
                 className="resize-handle"
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                    e.preventDefault();
-                    setWidth((w) =>
-                      Math.max(220, Math.min(420, w + (e.key === "ArrowRight" ? 10 : -10))),
-                    );
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                    event.preventDefault();
+                    update({
+                      sidebarWidth: Math.max(
+                        240,
+                        Math.min(320, width + (event.key === "ArrowRight" ? 8 : -8)),
+                      ),
+                    });
                   }
                 }}
-                onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId);
+                onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+                onPointerMove={(event) => {
+                  if (event.currentTarget.hasPointerCapture(event.pointerId))
+                    update({
+                      sidebarWidth: Math.max(240, Math.min(320, Math.round(event.clientX))),
+                    });
                 }}
-                onPointerMove={(e) => {
-                  if (e.currentTarget.hasPointerCapture(e.pointerId))
-                    setWidth(Math.max(220, Math.min(420, e.clientX - 48)));
-                }}
-                onPointerUp={(e) => e.currentTarget.releasePointerCapture(e.pointerId)}
               />
             </aside>
           )}
           <div className="editor">
-            <nav className="editor-tabs" aria-label="Open editors">
-              <Link href="/" className="editor-tab" data-active={pathname === "/"}>
-                <Files size={14} />
-                Overview
-              </Link>
-              {tabs.map((tab) => {
-                const isSession = tab.href.startsWith("/projects/");
-                const run = runs.find((r) =>
-                  isSession
-                    ? !!r.sessionId &&
-                      `/projects/${r.projectId}/sessions/${r.sessionId}` === tab.href
-                    : `/runs/${r.spec.id}` === tab.href,
-                );
-                return (
-                  <div className="editor-tab" data-active={pathname === tab.href} key={tab.href}>
-                    {run ? (
-                      <StatusDot state={run.state} />
-                    ) : isSession ? (
-                      <MessagesSquare size={14} />
-                    ) : (
-                      <Plus size={14} />
-                    )}
-                    <Link
-                      href={tab.href}
-                      prefetch={isSession ? false : null}
-                      className="min-w-0 flex-1 truncate"
-                      title={tab.title}
-                    >
-                      {tab.title}
+            {(collapsed || (settings.openTasksAsTabs && tabs.length > 0)) && (
+              <div className="editor-top">
+                {collapsed && (
+                  <button
+                    type="button"
+                    className="quiet-icon expand-sidebar"
+                    aria-label="Expand sidebar"
+                    onClick={toggleSidebar}
+                  >
+                    <PanelLeft size={16} />
+                  </button>
+                )}
+                {settings.openTasksAsTabs && tabs.length > 0 && (
+                  <nav className="editor-tabs" aria-label="Open editors">
+                    <Link href="/" className="editor-tab" aria-current={home ? "page" : undefined}>
+                      <House size={14} /> Home
                     </Link>
-                    <button
-                      type="button"
-                      aria-label={`Close ${tab.title}`}
-                      className="rounded p-0.5 hover:bg-accent"
-                      onClick={() => closeTab(tab)}
+                    {tabs.map((tab) => {
+                      const isSession = tab.href.startsWith("/projects/");
+                      const run = runs.find((r) =>
+                        isSession
+                          ? !!r.sessionId &&
+                            `/projects/${r.projectId}/sessions/${r.sessionId}` === tab.href
+                          : `/runs/${r.spec.id}` === tab.href,
+                      );
+                      return (
+                        <div
+                          className="editor-tab"
+                          data-active={pathname === tab.href}
+                          key={tab.href}
+                        >
+                          {run ? (
+                            <StatusDot state={run.state} />
+                          ) : isSession ? (
+                            <MessagesSquare size={14} />
+                          ) : (
+                            <Plus size={14} />
+                          )}
+                          <Link
+                            href={tabHref(tab)}
+                            prefetch={isSession ? false : null}
+                            className="min-w-0 flex-1 truncate"
+                            aria-current={pathname === tab.href ? "page" : undefined}
+                            title={tab.title}
+                          >
+                            {tab.title}
+                          </Link>
+                          <button
+                            type="button"
+                            aria-label={`Close ${tab.title}`}
+                            onClick={() => closeTab(tab)}
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </nav>
+                )}
+                {settings.openTasksAsTabs && tabs.length > 0 && (
+                  <nav className="mobile-editors" aria-label="Open editors">
+                    <Select
+                      aria-label="Switch editor tab"
+                      value={pathname}
+                      onChange={(event) => {
+                        const tab = tabs.find((item) => item.href === event.target.value);
+                        navigate(tab ? tabHref(tab) : event.target.value);
+                      }}
                     >
-                      <X size={13} />
-                    </button>
-                  </div>
-                );
-              })}
-            </nav>
+                      <option value="/">Home</option>
+                      {pathname !== "/" && !tabs.some((tab) => tab.href === pathname) && (
+                        <option value={pathname}>{title}</option>
+                      )}
+                      {tabs.map((tab) => (
+                        <option key={tab.href} value={tab.href}>
+                          {tab.title}
+                        </option>
+                      ))}
+                    </Select>
+                    {tabs.some((tab) => tab.href === pathname) && (
+                      <button
+                        type="button"
+                        className="quiet-icon"
+                        aria-label="Close current tab"
+                        onClick={() => closeTab({ href: pathname, title })}
+                      >
+                        <X size={15} />
+                      </button>
+                    )}
+                  </nav>
+                )}
+              </div>
+            )}
             <main className="editor-pane">{children}</main>
           </div>
         </div>
         <footer className="status-bar">
-          <span className="desktop-status">{user.name}</span>
-          <span
-            className="flex items-center gap-1.5"
-            title={connected ? "Last sync succeeded" : "Retrying connection"}
-          >
-            {connected ? <Wifi size={12} /> : <WifiOff size={12} />}
-            {connected ? "Connected" : online ? "Reconnecting" : "Offline"}
+          <span className="connection-status">
+            <span
+              className="connection-dot"
+              data-connected={connected}
+              role="img"
+              aria-label={connected ? "Connected" : online ? "Reconnecting" : "Offline"}
+            />
+            <span className="truncate">{user.name}</span>
           </span>
-          {allowance && <span className="desktop-status">{allowance.activeCount} active</span>}
-          <span className="desktop-status ml-auto" />
           <Popover
+            label="Daily budget"
             trigger={
-              <button type="button" className="font-mono">
+              <button
+                type="button"
+                aria-label={
+                  allowance
+                    ? `Daily budget, $${allowance.charged.toFixed(2)} of $${config.dailyCap.toFixed(2)}`
+                    : "Daily budget unavailable"
+                }
+                className="status-budget"
+              >
+                {allowance && (
+                  <span className={`cost-track ${budget.tone}`} aria-hidden>
+                    <span style={{ width: `${budget.percent}%` }} />
+                  </span>
+                )}
                 {allowance
-                  ? `$${allowance.charged.toFixed(2)} / $${config.dailyCap.toFixed(2)} today`
-                  : "Allowance unavailable"}
+                  ? `$${allowance.charged.toFixed(2)} of $${config.dailyCap.toFixed(2)}`
+                  : "Budget unavailable"}
               </button>
             }
           >
-            <p className="mb-2 font-medium">Daily allowance</p>
+            <p className="mb-2 font-semibold">Daily budget</p>
             <p className="text-xs text-muted-foreground">
-              Spent and reserved: {allowance ? money(allowance.charged) : "—"}
+              Spent and reserved {allowance ? money(allowance.charged) : "-"}
               <br />
-              Daily cap: {money(config.dailyCap)}
+              Daily limit {money(config.dailyCap)}
               <br />
-              Per run: {money(config.maxCost)}
+              Per task {money(config.maxCost)}
               <br />
-              Up to 3 active runs. Resets at midnight UTC.
+              Up to 3 active tasks. Resets at midnight UTC.
             </p>
           </Popover>
-          <span
-            title={`Default model: ${config.defaultModel}`}
-            className="desktop-status font-mono"
-          >
+          <span title={`Default model: ${config.defaultModel}`} className="status-model">
             {modelName(config.defaultModel)}
           </span>
-          <span className="desktop-status">{config.environment}</span>
         </footer>
       </div>
       <Dialog
         open={drawer}
         onOpenChange={setDrawer}
-        title="Runs"
-        description="Browse active runs and history"
+        title="Sidebar"
+        description="Navigate the workspace and browse tasks."
         className="drawer"
       >
-        {sidebar()}
+        {sidebar(true)}
       </Dialog>
       {palette && (
         <Palette

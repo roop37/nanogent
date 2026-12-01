@@ -1,4 +1,6 @@
 import { Check, CircleAlert, CircleX, Minus } from "lucide-react";
+import { taskStatusLabel } from "@/lib/task-views";
+import type { RunView } from "@/lib/types";
 import { Spinner } from "./ui/primitives";
 
 const colors: Record<string, string> = {
@@ -6,10 +8,10 @@ const colors: Record<string, string> = {
   running: "text-running",
   awaiting_approval: "text-warning",
   completed: "text-success",
-  failed: "text-destructive",
+  failed: "text-failed",
   canceled: "text-neutral",
 };
-export function StatusDot({ state }: { state: string }) {
+export function StatusDot({ state }: { state: RunView["state"] }) {
   const Icon =
     state === "completed"
       ? Check
@@ -22,7 +24,7 @@ export function StatusDot({ state }: { state: string }) {
             : null;
   return (
     <span
-      className={`inline-flex shrink-0 items-center ${colors[state] ?? "text-neutral"}`}
+      className={`status-icon inline-flex shrink-0 items-center ${colors[state] ?? "text-neutral"}`}
       aria-hidden="true"
     >
       {state === "running" ? (
@@ -39,17 +41,13 @@ export function StatusBadge({
   state,
   verified,
 }: {
-  state: string;
+  state: RunView["state"];
   verified?: boolean | undefined;
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs">
+    <span className={`task-status ${colors[state] ?? "text-neutral"}`}>
       <StatusDot state={state} />
-      {state === "awaiting_approval"
-        ? "blocked"
-        : state === "completed" && verified
-          ? "verified"
-          : state}
+      <span>{taskStatusLabel(state, verified)}</span>
     </span>
   );
 }

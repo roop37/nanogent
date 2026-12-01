@@ -18,7 +18,7 @@ export interface EventPage {
 export const active = (state: string) => ["queued", "running", "awaiting_approval"].includes(state);
 export const money = (cost: number) => `$${cost.toFixed(4)}`;
 export function duration(run: RunView, now?: number) {
-  if (run.state === "queued") return "—";
+  if (run.state === "queued") return "-";
   const end = active(run.state) ? (now ?? Date.parse(run.updatedAt)) : Date.parse(run.updatedAt);
   const ms = run.result?.durationMs ?? end - Date.parse(run.createdAt);
   return formatDuration(ms);

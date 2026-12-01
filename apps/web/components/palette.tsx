@@ -27,13 +27,14 @@ export function Palette({
       open={open}
       onOpenChange={onOpenChange}
       title="Command palette"
-      description="Search commands and runs. Use arrow keys and Enter to select."
+      className="command-palette"
+      description="Search commands and tasks. Use arrow keys and Enter to select."
     >
       <Command shouldFilter={false}>
         <Command.Input
           autoFocus
-          aria-label="Search commands and runs"
-          placeholder="Search commands, tasks, repositories…"
+          aria-label="Search commands and tasks"
+          placeholder="Search commands, tasks, or repositories"
           value={query}
           onValueChange={setQuery}
         />
@@ -52,7 +53,7 @@ export function Palette({
               </Command.Item>
             ))}
           </Command.Group>
-          <Command.Group heading="Go to run">
+          <Command.Group heading="Tasks">
             {matches.map((run) => (
               <Command.Item
                 key={run.spec.id}
@@ -62,7 +63,7 @@ export function Palette({
                 <StatusDot state={run.state} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{run.spec.task}</span>
-                  <span className="text-[11px] text-muted-foreground">{repoName(run)}</span>
+                  <span className="text-xs text-muted-foreground">{repoName(run)}</span>
                 </span>
               </Command.Item>
             ))}

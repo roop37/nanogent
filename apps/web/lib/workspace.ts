@@ -15,7 +15,7 @@ export function groupRuns(runs: RunView[], now = Date.now()) {
 }
 export function relativeTime(value: string, now = Date.now()) {
   const seconds = Math.max(0, Math.floor((now - Date.parse(value)) / 1000));
-  if (!Number.isFinite(seconds)) return "—";
+  if (!Number.isFinite(seconds)) return "-";
   if (seconds < 60) return "just now";
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
   if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
@@ -28,6 +28,11 @@ const TabSchema = z.object({
       /^(?:\/runs\/(?:new|run_[a-zA-Z0-9_]+)|\/projects\/[a-f0-9-]{36}\/sessions\/[a-f0-9-]{36})$/,
     ),
   title: z.string().max(12000),
+  search: z
+    .string()
+    .max(2048)
+    .regex(/^\?[^#\s]*$/)
+    .optional(),
 });
 export type EditorTab = z.infer<typeof TabSchema>;
 export function readTabs(value: string | null): EditorTab[] {
@@ -35,7 +40,8 @@ export function readTabs(value: string | null): EditorTab[] {
     return z
       .array(TabSchema)
       .max(100)
-      .parse(JSON.parse(value ?? "[]"));
+      .parse(JSON.parse(value ?? "[]"))
+      .map((tab) => (tab.href === "/runs/new" ? { ...tab, title: "New task" } : tab));
   } catch {
     return [];
   }
@@ -50,9 +56,13 @@ export function tabReducer(
     ? tabs.map((tab) => (tab.href === action.tab.href ? action.tab : tab))
     : [...tabs.slice(-99), action.tab];
 }
+export function tabHref(tab: EditorTab) {
+  return tab.href + (tab.search ?? "");
+}
 export function closeDestination(tabs: EditorTab[], href: string) {
   const index = tabs.findIndex((tab) => tab.href === href);
-  return tabs[index + 1]?.href ?? tabs[index - 1]?.href ?? "/";
+  const next = tabs[index + 1] ?? tabs[index - 1];
+  return next ? tabHref(next) : "/";
 }
 export function paletteMatch(text: string, query: string) {
   const haystack = text.toLowerCase();
