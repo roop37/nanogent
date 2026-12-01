@@ -1,8 +1,4 @@
-# 0007 — Dark workspace and social sign-in
-
-Status: accepted
-
-## Decision
+# 0007: Dark workspace and social sign-in
 
 Use VS Code Dark Modern colours and an editor-style frame: activity bar, run explorer, editor tabs and a compact
 status bar. Active runs stay visible beside the current page, with explicit state labels and indicators.
@@ -32,7 +28,7 @@ provider list. Callback destinations must be local paths; provider credentials s
 its independent session and ownership checks. Browser tests intercept the same SDK proxy requests without contacting
 OAuth providers.
 
-## Consequences
+Consequences:
 
 There is no light-theme preference to maintain. The shell remains mounted across navigation, and its list is eventually
 consistent at the polling cadence. Mobile keeps the connection and allowance in the status bar. Provider setup remains

@@ -27,3 +27,8 @@ uses Docker on its own host by default, which can cut the network after setup. D
 (`NANOGENT_SANDBOX=daytona`); its network settings depend on the account tier, see [security](../security.md).
 
 Keep the UI, sign-in handlers and private GitHub access out of this change.
+
+Sandboxes have network access while setup commands run, and users can supply those commands, so the runner host blocks
+its service user's access to internal address ranges (cloud metadata service, private networks) with firewall rules.
+Public hosts stay reachable during setup. See [security](../security.md#runner-host) and
+[operations](../operations.md#the-runner-host).
