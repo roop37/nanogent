@@ -21,13 +21,15 @@ and edit files, run tasks against their draft, and turn reviewed changes into a 
 | --- | --- |
 | `core` | Schemas, run state machine, events, budget, interfaces |
 | `config` | Environment, model defaults, pricing |
-| `brain` | The agent loop against the Claude Messages API |
+| `brain` | The agent loop; adapters for Anthropic, OpenAI and OpenRouter |
 | `harness` | Tools, permission policy, executor (setup → agent → verify → teardown) |
-| `sandbox` | Docker sandbox provider; later a hosted one |
-| `store` | Run storage, JSONL on disk for now |
+| `sandbox` | Docker sandbox provider, and an optional Daytona one |
+| `store` | Run storage: JSONL on disk for the CLI, Postgres for the hosted service |
 | `controller` | Submit, cancel, approve, watch |
 | `evals` | Eval tasks, hidden-test grading, reports |
 | `apps/cli` | The `nanogent` command |
+| `apps/web` | The dashboard and its API (Next.js on Vercel) |
+| `apps/worker` | The runner: executes queued runs from Postgres in Docker sandboxes |
 
 Run states: `queued → running → completed | failed | canceled`, with `running ↔ awaiting_approval` for actions that need
 a human. Terminal states are final; a retry is a new run.
@@ -58,6 +60,12 @@ Rough targets:
 | Forbidden actions blocked in security tests | all | all |
 
 ## Repository workspace
+
+This section is the product plan. Most of it is built; [workspace.md](workspace.md) describes what exists.
+
+Not built yet: creating a GitHub repository from Nanogent, a full code editor (files are edited as plain text), summarising
+earlier context when a long session fills the model's window (follow-ups carry the last few replies), retention and deletion
+policies for drafts and transcripts, and running sessions on private repositories.
 
 ### Projects and sessions
 

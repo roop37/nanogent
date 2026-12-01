@@ -22,8 +22,8 @@ flowchart LR
 4. The executor runs the verify command itself. Exit code 0 means `completed`; anything else means `failed`.
 5. The diff against the baseline commit is stored with the result, and the sandbox is destroyed in a `finally` block.
 
-Each step emits a `RunEvent` (`{ runId, seq, ts, type, data }`). The store keeps them append-only; `nanogent show` and,
-later, the web UI only read events.
+Each step emits a `RunEvent` (`{ runId, seq, ts, type, data }`). The store keeps them append-only; `nanogent show` and the web
+dashboard only read events.
 
 ## Notes
 
@@ -116,73 +116,15 @@ last successful cursor. Editor tabs use guarded session storage; the explorer be
 Dark tokens and locally bundled fonts apply to all pages. OAuth providers come from validated server configuration;
 return paths are restricted to same-origin relative paths, and provider secrets remain in Neon.
 
-See [UI decisions](decisions/0007-web-ui.md), [web setup](../apps/web/README.md) and [ADR 0006](decisions/0006-web-and-auth.md) for deployment and quota details.
+See [ADR 0006](decisions/0006-web-and-auth.md) for authentication and quotas, [ADR 0007](decisions/0007-web-ui.md) for the
+UI, and [operations.md](operations.md) for deployment.
 
-## GitHub projects
+## GitHub workspace
 
-The GitHub App connection uses a separate OAuth flow after Neon sign-in. The OAuth cookie is short-lived and bound
-to the session owner. The callback checks state and uses PKCE. Postgres stores encrypted user and refresh tokens per
-owner. A row lock serializes refresh because GitHub rotates the refresh token. The browser receives repository metadata
-and file data, and the runner never receives GitHub credentials.
-
-The import catalog uses GitHub App user authorization, which covers repositories accessible to both the app and the
-user. Import checks every selected repository again and stores its default branch and head commit in an owner-scoped
-project row. The owner and repository ID make repeated imports idempotent. File browsing rechecks repository access
-and reads the stored commit. Changing the project branch rechecks GitHub access, resolves the selected branch head,
-and updates the branch and commit together. The update compares the previous pin to catch changes from another tab.
-Previously submitted runs retain their original commit in their run spec. The dashboard renders bounded text previews
-as plain text. Disconnect removes the connection and keeps project records. A session started from a public project
-uses its pinned commit and stores the project ID on the run. Submission rechecks the signed-in user's GitHub
-repository access. Private projects support file browsing.
-
-Named sessions belong to a project and start from its pinned branch and commit. Each associated run adds a request
-and result to that session's history. The web API checks project ownership and GitHub access and serializes
-admission per owner. A partial unique index enforces one active run per session. Follow-ups save a bounded snapshot
-of recent completed tasks and their written results in the run spec. The executor passes those turns to the model
-and supplies only the existing checkout fields to the sandbox. The header keeps open tabs in per-account browser
-session storage. The project page can reopen a saved session after its tab has closed.
-
-Session drafts store bounded existing text-file edits and a version. Browser saves compare the version before
-writing. Admission copies the draft to a run snapshot in the same transaction that inserts the queued run.
-The runner applies it after setup and network isolation, then records the workspace baseline for patch review.
-The dashboard shows the snapshot version and whether the session has advanced. Snapshots stay outside run specs,
-event payloads and browser run-list responses.
-
-Applying a reviewed patch checks ownership, GitHub access and the captured draft version again. The server resolves
-existing text files at the session pin, checks the before and after Git blob IDs, and saves all edits in one versioned
-update. A version mismatch or unsupported patch leaves the draft and original run result available for manual review.
-Conflict review reconstructs the run result from its saved snapshot and compares it with the current draft.
-Saving the selected resolutions checks the current version again before updating the affected files together.
-Text additions and deletions use the same versioned update. The runner reports renames as a pair of file changes.
-
-A draft can also store new text files and deletion markers. A same-folder rename saves its destination and
-removes or hides the source in one versioned update. Restoring a tracked deletion removes its marker and exposes
-the pinned file. Sandboxes apply both replacements and confined deletions before recording the run baseline.
-
-Source Control can fast-forward a session's base to its GitHub branch head. Pull compares the old and new content
-of every drafted path, then stores the chosen overlay, new base and incremented version in one update. Submission
-checks that the draft snapshot matches the selected ref. Earlier runs keep their own refs for checkout and patch review.
-
-Commit preparation freezes selected draft files, the message, the base branch and commit, and the session's work
-branch name. A Postgres row lock checks the reviewed version while saving the snapshot. Repeating the same
-preparation returns the same record. Preparing a commit performs GitHub reads and writes the snapshot to Postgres.
-
-Push takes a session-scoped advisory lock, checks the current base and work refs, and creates a Git tree and commit
-from the prepared selection. The app saves the intended commit SHA and expected work ref before creating or
-fast-forwarding that ref. If the response is interrupted, a retry checks the work ref and records a confirmed push.
-GitHub enforces repository permissions and branch rules.
-
-Pull request review resolves both GitHub branch heads and checks the work head against the last recorded push.
-Creation rechecks the reviewed heads under the same session advisory lock used by push. The server matches open
-pull requests by repository ID and both branch names, so retries can recover after an interrupted request.
-Postgres keeps the pull request number on the session. GitHub can move either branch while processing creation.
-
-A work branch update compares the recorded base and work trees with the new base tree. It reapplies independent work
-changes and requires explicit text conflict resolutions. The new base tree supplies upstream files. The resulting
-commit has the published work head and new base as parents, and the app updates only the work ref without force.
-It rechecks both refs under the work-branch lock, saves the intended SHA before writing, and can confirm the update
-if the ref was written but the response was interrupted. Session draft versions and pinned run refs stay separate.
-
+Projects, sessions, drafts, prepared commits, pushing to a work branch and opening pull requests are web-app features
+built on top of runs. They have their own document: [workspace.md](workspace.md). The one rule that matters here is that
+the runner never receives a GitHub credential: a run gets a public repository URL, a pinned commit and, optionally, a
+draft snapshot that the runner applies after setup and after the network is cut.
 
 ## Model providers
 
@@ -191,7 +133,7 @@ adapter uses the Messages SDK. OpenAI and OpenRouter use Chat Completions with f
 loop applies tool validation, the permission registry, cancellation and cumulative budget checks. OpenRouter reasoning
 and function calls stay in the conversation for subsequent turns. The transcript sent to the provider stays in memory.
 
-The dashboard validates provider and model pairs against its server catalog. The runner checks the same additional
+The dashboard validates provider and model pairs against its server catalog (see [ADR 0012](decisions/0012-model-providers.md)). The runner checks the same additional
 catalog before calling a provider. OpenAI usage is priced from configured token rates, including cached input.
 OpenRouter reports the request cost and routed provider. Requests supply routing price limits and disallow data
 collection. HTTP failures have bounded time and expose only a status or a generic error. Provider credentials stay
