@@ -8,6 +8,8 @@ Requires=user@1002.service
 User=nanogent
 WorkingDirectory=/opt/nanogent/repo
 EnvironmentFile=/etc/nanogent/runner.env
+# After a reboot the user's Docker socket can appear a few seconds after the service starts.
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 30); do [ -S /run/user/1002/docker.sock ] && exit 0; sleep 2; done; exit 1'
 ExecStart=/usr/local/bin/node apps/worker/dist/main.js
 Restart=always
 RestartSec=5

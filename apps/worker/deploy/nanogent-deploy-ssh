@@ -1,0 +1,13 @@
+#!/bin/sh
+# SSH forced command for the deploy key. Installed at /usr/local/bin/nanogent-deploy-ssh and referenced from the
+# deploy user's authorized_keys line:
+#   restrict,command="/usr/local/bin/nanogent-deploy-ssh" ssh-ed25519 AAAA... nanogent-github-deploy
+# The key can only run `deploy <sha>`; everything else is refused. The root script checks the sha again.
+set -eu
+
+case "${SSH_ORIGINAL_COMMAND:-}" in
+  "deploy "*) sha=${SSH_ORIGINAL_COMMAND#deploy } ;;
+  *) echo "only 'deploy <commit sha>' is allowed" >&2; exit 2 ;;
+esac
+
+exec sudo -n /usr/local/sbin/nanogent-deploy "$sha"
