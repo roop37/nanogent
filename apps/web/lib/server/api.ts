@@ -12,6 +12,7 @@ import {
 } from "@nanogent/core";
 import { SessionBaseChangedError } from "@nanogent/store";
 import { z } from "zod";
+import { publicRepoUrl } from "../repository-url";
 import { active, type EventPage, type RunView } from "../types";
 import { HttpError, requireSameOrigin, requireUser, type Session } from "./guard";
 import type { settings } from "./settings";
@@ -25,23 +26,6 @@ export interface Backend {
   submit(spec: RunSpec, owner: string, projectId?: string, sessionId?: string): Promise<string>;
   cancel(id: string): Promise<void>;
 }
-const publicRepoUrl = z
-  .url()
-  .max(2048)
-  .refine((value) => {
-    const url = new URL(value);
-    // Public git hosts keep repository input away from private network endpoints.
-    return (
-      url.protocol === "https:" &&
-      ["github.com", "gitlab.com", "bitbucket.org"].includes(url.hostname) &&
-      !url.username &&
-      !url.password &&
-      !url.port &&
-      !url.search &&
-      !url.hash &&
-      /^\/[\w.-]+(?:\/[\w.-]+)+\/?$/.test(url.pathname)
-    );
-  }, "Use a public HTTPS repository on GitHub, GitLab, or Bitbucket.");
 const submissionFields = {
   task: z.string().trim().min(1).max(12000),
   verifyCommand: z.string().trim().min(1).max(2000).optional(),
@@ -144,7 +128,7 @@ export function createApi(deps: ApiDependencies) {
         });
       }
       if (id !== undefined && !RunIdSchema.safeParse(id).success)
-        throw new HttpError(404, "Run not found.");
+        throw new HttpError(404, "Task not found.");
       const rawFrom = new URL(request.url).searchParams.get("from") ?? "1";
       const cursor = z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).safeParse(rawFrom);
       if (action === "events" && (!/^\d+$/.test(rawFrom) || !cursor.success))
@@ -157,15 +141,15 @@ export function createApi(deps: ApiDependencies) {
           return backend.withOwnerLock(user.id, async () => {
             const recent = sessionId ? await backend.list(user.id, projectId, sessionId, 6) : [];
             if (recent.some((run) => active(run.state)))
-              throw new HttpError(409, "Wait for the current session run to finish.");
+              throw new HttpError(409, "Wait for the current session task to finish.");
             const conversation = recentConversation(recent);
             const submitted = conversation.length ? { ...input, conversation } : input;
             const { activeCount, charged } = await backend.allowance(user.id);
-            if (activeCount >= 3) throw new HttpError(429, "You already have three active runs.");
+            if (activeCount >= 3) throw new HttpError(429, "You already have three active tasks.");
             if (charged + submitted.limits.maxCostUsd > config.dailyCap + 1e-9)
               throw new HttpError(
                 429,
-                "Daily budget is reserved or spent. Lower the run limit or try tomorrow (UTC).",
+                "Daily budget is reserved or spent. Lower the task limit or try tomorrow (UTC).",
               );
             try {
               const id = sessionId
@@ -178,21 +162,21 @@ export function createApi(deps: ApiDependencies) {
               if (error instanceof SessionBaseChangedError)
                 throw new HttpError(
                   409,
-                  "The session base changed. Reload the run form and submit again.",
+                  "The session base changed. Reload the task form and submit again.",
                 );
               if (await backend.get(user.id, submitted.id))
                 return {
                   id: submitted.id,
                   warning:
-                    "Run saved, but its start could not be confirmed. It begins when the runner picks it up.",
+                    "Task saved, but its start could not be confirmed. It begins when the runner picks it up.",
                 };
-              throw new HttpError(503, "Could not submit the run. Try again.");
+              throw new HttpError(503, "Could not submit the task. Try again.");
             }
           });
         }
-        if (!id) throw new HttpError(404, "Run not found.");
+        if (!id) throw new HttpError(404, "Task not found.");
         const run = await backend.get(user.id, id);
-        if (!run) throw new HttpError(404, "Run not found.");
+        if (!run) throw new HttpError(404, "Task not found.");
         if (action === "get") return { run };
         if (action === "events" && cursor.success) return backend.events(id, cursor.data);
         await backend.cancel(id);

@@ -1,5 +1,4 @@
 "use client";
-import { Terminal } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
@@ -10,6 +9,7 @@ import {
   nextPath,
   socialError,
 } from "@/lib/auth-options";
+import { Brand } from "./brand";
 import { ProviderIcon } from "./provider-icon";
 import { TerminalDemo } from "./terminal-demo";
 import { Button } from "./ui/button";
@@ -37,15 +37,10 @@ export function AuthForm({
     <main className="auth-layout">
       <section className="auth-form-side">
         <Link href="/" className="wordmark">
-          <Terminal size={22} className="text-link" /> nanogent
+          <Brand />
         </Link>
         <div className="auth-form">
-          <h1 className="text-[26px] font-medium tracking-tight">
-            {signUp ? "Create an account" : "Sign in"}
-          </h1>
-          <p className="mb-7 mt-2 text-muted-foreground">
-            {signUp ? "Submit tasks and keep your runs in one place." : "Continue to your runs."}
-          </p>
+          <h1>{signUp ? "Create an account" : "Sign in"}</h1>
           <div className="mb-6 space-y-3">
             {providers.map((provider) => (
               <Button
@@ -156,7 +151,7 @@ export function AuthForm({
               </p>
             )}
             {notice && <output className="block text-sm text-link">{notice}</output>}
-            <Button type="submit" className="w-full" disabled={pending || !!social}>
+            <Button type="submit" className="h-10 w-full" disabled={pending || !!social}>
               {pending ? "Please wait…" : signUp ? "Create account" : "Sign in"}
             </Button>
           </form>
@@ -170,7 +165,9 @@ export function AuthForm({
             </Link>
           </p>
         </div>
-        <p className="auth-footer text-xs text-muted-foreground">Run a task. Review the change.</p>
+        <p className="auth-footer text-xs text-muted-foreground">
+          Start a task and review the change.
+        </p>
       </section>
       <TerminalDemo />
     </main>

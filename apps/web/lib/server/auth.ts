@@ -2,6 +2,7 @@ import "server-only";
 import { createNeonAuth } from "@neon/auth/next/server";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import { requireUser, type Session } from "./guard";
 import { testMode } from "./settings";
 
@@ -19,10 +20,13 @@ export async function getSession(): Promise<Session> {
   if (testMode()) {
     const value = (await cookies()).get("nanogent-test-session")?.value;
     const idSuffix = ["signed-in", "empty", "github", "github-sessions"].indexOf(value ?? "") + 1;
-    return idSuffix
+    const id = idSuffix
+      ? `00000000-0000-4000-8000-00000000000${idSuffix}`
+      : z.uuid().safeParse(value).data;
+    return id
       ? {
           user: {
-            id: `00000000-0000-4000-8000-00000000000${idSuffix}`,
+            id,
             name: "Alex Morgan",
             email: "alex@example.com",
           },

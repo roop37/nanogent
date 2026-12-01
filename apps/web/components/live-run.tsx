@@ -1,6 +1,6 @@
 "use client";
 import type { RunEvent } from "@nanogent/core";
-import { Check, ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -45,9 +45,9 @@ const Diff = dynamic(() => import("./diff").then((module) => module.Diff), {
 function verificationReason(run: RunView) {
   if (run.result?.verified) return "";
   if (run.result?.verify?.exitCode === 0)
-    return run.result.failureReason ?? "The check passed before the run ended early.";
+    return run.result.failureReason ?? "The check passed before the task ended early.";
   if (run.result?.verify) return "The verification command failed.";
-  if (run.state === "canceled") return "The run was canceled before verification.";
+  if (run.state === "canceled") return "The task was canceled before verification.";
   if (!run.spec.verifyCommand) return "No verification command was configured.";
   if (active(run.state)) return "Waiting for the harness check.";
   return run.result?.failureReason || "No harness check was recorded.";
@@ -293,7 +293,7 @@ export function LiveRun({
         window.location.assign("/sign-in");
         throw new Error("Sign in to continue.");
       }
-      if (response.status === 404) throw new Error("Run not found.");
+      if (response.status === 404) throw new Error("Task not found.");
       if (!response.ok) throw new Error("Connection interrupted. Retrying shortly.");
       return response.json();
     }
@@ -331,7 +331,7 @@ export function LiveRun({
       setMessage("Cancellation requested");
       setRetry((n) => n + 1);
     } catch {
-      setMessage("Could not cancel the run. Try again.");
+      setMessage("Could not cancel the task. Try again.");
     } finally {
       setCanceling(false);
     }
@@ -411,7 +411,7 @@ export function LiveRun({
             : "Based on the session’s starting commit."}
           {run.draftChanged &&
             appliedVersion === undefined &&
-            " The session draft has changed since this run started."}
+            " The session draft has changed since this task started."}
           {draftHref && (run.draftChanged || appliedVersion !== undefined) && (
             <Link href={draftHref} prefetch={false} className="ml-2 text-link">
               Open session files
@@ -432,7 +432,7 @@ export function LiveRun({
       ) : (
         <div className="pane-empty">
           <FileEmpty />
-          <p>{running ? "Changes will appear when the run finishes." : "No changes recorded."}</p>
+          <p>{running ? "Changes will appear when the task finishes." : "No changes recorded."}</p>
           <p className="text-xs">
             {running
               ? "Activity is available live as commands finish."
@@ -455,9 +455,7 @@ export function LiveRun({
                   ? `/projects/${run.projectId}`
                   : "/"
             }
-            title={
-              run.sessionId ? "Back to session" : run.projectId ? "Back to project" : "All runs"
-            }
+            title={run.sessionId ? "Back to session" : run.projectId ? "Back to project" : "Home"}
             prefetch={false}
           >
             {repoName(run)}
@@ -466,36 +464,31 @@ export function LiveRun({
           <h1 title={run.spec.task}>{run.spec.task.split("\n")[0]}</h1>
         </div>
         <div className="run-header-controls">
-          <span aria-live="polite" aria-atomic="true">
-            <Status state={run.state} />
-          </span>
+          {(run.state !== "completed" || !verified) && (
+            <span aria-live="polite" aria-atomic="true">
+              <Status state={run.state} />
+            </span>
+          )}
           <span
             className={`verification-badge ${verified ? "text-success" : "text-muted-foreground"}`}
-            title={verified ? "The harness check passed." : reason}
+            title={verified ? "The check passed." : reason}
             aria-live="polite"
           >
-            {verified ? (
-              <>
-                <Check size={14} />
-                Verified
-              </>
-            ) : (
-              unverifiedLabel
-            )}
+            {verified ? <Status state="completed" verified /> : unverifiedLabel}
           </span>
           <span className="run-id" title={id}>
             {id.slice(-8)}
           </span>
-          <CopyButton text={id} label="Copy run id" notify={setMessage} />
+          <CopyButton text={id} label="Copy task ID" notify={setMessage} />
           {running && (
             <Button
               className="cancel-run"
               variant="outline"
               disabled={canceling || run.cancelRequested}
-              title="Cancel run (⌘ / Ctrl .)"
+              title="Cancel task (⌘ / Ctrl .)"
               onClick={() => setConfirm(true)}
             >
-              {canceling || run.cancelRequested ? "Cancellation requested" : "Cancel run"}
+              {canceling || run.cancelRequested ? "Cancellation requested" : "Cancel task"}
             </Button>
           )}
         </div>
@@ -545,7 +538,7 @@ export function LiveRun({
       </dl>
       {dispatchPending && run.state === "queued" && (
         <output className="run-notice">
-          Run saved. Waiting for the runner to confirm its start. Its budget remains reserved.
+          Task saved. Waiting for the taskner to confirm its start. Its budget remains reserved.
         </output>
       )}
       {error && (
@@ -558,7 +551,7 @@ export function LiveRun({
       )}
       {!running && !run.result && (
         <p className="run-notice">
-          This run ended without a result. No verification or diff was recorded.
+          This task ended without a result. No verification or diff was recorded.
         </p>
       )}
       {summary?.trim() && (!writtenResult || !showActivity) && (
@@ -591,7 +584,7 @@ export function LiveRun({
       )}
       {showDetails && mobile && (
         <Tabs defaultValue="activity" className="mobile-run-tabs">
-          <TabsList aria-label="Run areas">
+          <TabsList aria-label="Task areas">
             <TabsTrigger value="activity">Activity</TabsTrigger>
             <TabsTrigger value="changes">Changes</TabsTrigger>
             <TabsTrigger value="verify">Verify</TabsTrigger>
@@ -642,7 +635,7 @@ export function LiveRun({
             className={`run-bottom-panel ${panelOpen ? "is-open" : ""}`}
           >
             <div className="panel-heading">
-              <TabsList aria-label="Run panel">
+              <TabsList aria-label="Task panel">
                 <TabsTrigger value="verification" onClick={() => setPanelOpen(true)}>
                   Verification
                 </TabsTrigger>
@@ -674,11 +667,11 @@ export function LiveRun({
       <Dialog
         open={confirm}
         onOpenChange={setConfirm}
-        title="Cancel this run?"
+        title="Cancel this task?"
         description="Stops work and releases the sandbox. Work already done remains in the activity history."
       >
         <div className="p-6">
-          <h2 className="text-lg font-medium">Cancel this run?</h2>
+          <h2 className="text-lg font-medium">Cancel this task?</h2>
           <p className="mt-3 text-muted-foreground">
             Stops work and releases the sandbox. Work already done remains in the activity history.
           </p>

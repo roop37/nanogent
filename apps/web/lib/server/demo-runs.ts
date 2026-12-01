@@ -109,7 +109,7 @@ export function demoRuns(now = Date.now()): RunView[] {
     const elapsed = [92, 30, 880, 124, 1500, 48, 340, 65][index] ?? 60;
     const created =
       now -
-      (index < 5 ? (index < 3 ? elapsed * 1000 : (index + 1) * 720000) : (index - 3) * 86400000);
+      (index < 5 ? (index < 3 ? elapsed * 1000 : (index + 1) * 720000) : (index - 4) * 86400000);
     const spec = RunSpecSchema.parse({
       id: `run_000000demo_${String(index + 1).padStart(24, "0")}`,
       repo: { url: `https://github.com/${repo}` },

@@ -202,6 +202,7 @@ describe("run metrics", () => {
   });
   it.each([
     [30000, "30s"],
+    [124000, "2m 04s"],
     [722000, "12m 02s"],
     [3840000, "1h 04m"],
     [-1, "0s"],
@@ -211,7 +212,7 @@ describe("run metrics", () => {
     const running = runs[0];
     const queued = runs[1];
     if (!running || !queued) throw new Error("Missing demo runs");
-    expect(duration(queued)).toBe("—");
+    expect(duration(queued)).toBe("-");
     expect(duration(running, 10001000)).toBe("1m 33s");
     expect(modelName("claude-haiku-5-5")).toBe("Haiku 5.5");
     expect(modelName("claude-sonnet-5-5")).toBe("Sonnet 5.5");
@@ -238,36 +239,42 @@ describe("token contrast", () => {
     expect(luminance("#000000")).toBe(0);
     expect(() => luminance("invalid")).toThrow();
   });
-  for (const text of [
-    "foreground",
-    "muted",
-    "faint",
-    "link",
-    "running",
-    "success",
-    "error",
-    "warning",
-    "neutral",
-  ])
-    for (const background of ["background", "panel", "hover", "input-background", "selected"])
-      it(`${text} on ${background} passes 4.5:1`, () => {
-        expect(contrast(token(text), token(background))).toBeGreaterThanOrEqual(4.5);
-      });
-  it("checks selection, diff backgrounds, buttons and control boundaries", () => {
+  const bases = ["frame", "panel", "background", "raised", "overlay"].map(token);
+  const rowSurfaces = bases.flatMap((base) => [
+    base,
+    composite("#ffffff", base, 0.04),
+    composite(token("focus"), base, 0.14),
+  ]);
+  it("keeps body text and error copy readable on all surfaces and row states", () => {
+    for (const surface of rowSurfaces)
+      expect(contrast(token("foreground"), surface)).toBeGreaterThanOrEqual(4.5);
+    for (const base of bases)
+      for (const surface of [base, composite("#ffffff", base, 0.04)])
+        for (const text of ["muted", "error-copy"])
+          expect(contrast(token(text), surface)).toBeGreaterThanOrEqual(4.5);
+    for (const base of bases.slice(0, 4))
+      expect(
+        contrast(token("muted"), composite(token("focus"), base, 0.14)),
+      ).toBeGreaterThanOrEqual(4.5);
+    const selectedMenu = composite(token("focus"), token("overlay"), 0.14);
+    expect(contrast(token("muted-contrast"), selectedMenu)).toBeGreaterThanOrEqual(4.5);
+    for (const base of bases) expect(contrast(token("link"), base)).toBeGreaterThanOrEqual(4.5);
+  });
+  it("keeps state icons and focus indicators visible on all surfaces and row states", () => {
+    for (const surface of rowSurfaces)
+      for (const icon of ["focus", "running", "success", "error", "warning", "neutral"])
+        expect(contrast(token(icon), surface)).toBeGreaterThanOrEqual(3);
+    for (const base of bases)
+      expect(contrast(token("input-border"), base)).toBeGreaterThanOrEqual(3);
+  });
+  it("checks selection, diff backgrounds and primary and danger button text", () => {
     expect(contrast(token("foreground"), token("selection"))).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(token("on-accent"), token("accent"))).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(token("panel"), token("error"))).toBeGreaterThanOrEqual(4.5);
-    for (const opacity of [0.8, 0.9]) {
+    for (const state of ["accent", "accent-hover"])
+      expect(contrast(token("on-accent"), token(state))).toBeGreaterThanOrEqual(4.5);
+    for (const opacity of [0.9, 1]) {
       expect(
-        contrast(token("on-accent"), composite(token("accent"), token("background"), opacity)),
+        contrast(token("panel"), composite(token("error-copy"), token("background"), opacity)),
       ).toBeGreaterThanOrEqual(4.5);
-      expect(
-        contrast(token("panel"), composite(token("error"), token("background"), opacity)),
-      ).toBeGreaterThanOrEqual(4.5);
-    }
-    for (const background of ["background", "panel", "hover", "input-background", "selected"]) {
-      expect(contrast(token("input-border"), token(background))).toBeGreaterThanOrEqual(3);
-      expect(contrast(token("focus"), token(background))).toBeGreaterThanOrEqual(3);
     }
     const blend = (overlay: string, background: string) => {
       const color = token(overlay);
@@ -276,7 +283,7 @@ describe("token contrast", () => {
     for (const overlay of ["added", "removed"]) {
       const tint = blend(overlay, token("background"));
       for (const surface of [tint, blend("word-highlight", tint)])
-        for (const text of ["foreground", "muted"])
+        for (const text of ["foreground", "muted-contrast"])
           expect(contrast(token(text), surface)).toBeGreaterThanOrEqual(4.5);
     }
   });

@@ -145,6 +145,7 @@ describe("run route handlers", () => {
     );
   });
   it.each([
+    { repoUrl: "not a URL" },
     { repoUrl: "http://github.com/example/repo" },
     { repoUrl: "https://user:password@github.com/example/repo" },
     { repoUrl: "https://127.0.0.1/repo" },

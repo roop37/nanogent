@@ -1,7 +1,7 @@
 import { Skeleton } from "@/components/ui/primitives";
 export default function Loading() {
   return (
-    <section className="run-workspace" aria-label="Loading run">
+    <section className="run-workspace" aria-label="Loading task">
       <div className="run-header">
         <Skeleton className="h-6 w-2/3" />
         <Skeleton className="mt-3 h-8 w-1/2" />

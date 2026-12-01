@@ -54,7 +54,7 @@ export default async function Page({
             <p className="text-xs text-muted-foreground">Private repository · file browsing only</p>
           ) : (
             <Button asChild>
-              <Link href={`/runs/new?project=${project.id}`}>New run</Link>
+              <Link href={`/runs/new?project=${project.id}`}>New task</Link>
             </Button>
           )}
         </div>
@@ -93,7 +93,7 @@ export default async function Page({
             )}
             {independentRuns.length > 0 && (
               <>
-                <h3 className="text-sm font-medium">Independent runs</h3>
+                <h3 className="text-sm font-medium">Independent tasks</h3>
                 <ul className="divide-y divide-border rounded border">
                   {independentRuns.map(({ spec, state }) => (
                     <li key={spec.id}>

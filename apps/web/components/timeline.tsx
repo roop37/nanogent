@@ -2,6 +2,7 @@
 import type { RunEvent } from "@nanogent/core";
 import { Check, CircleX } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { taskStatusLabel } from "@/lib/task-views";
 import { groupTimeline, inputText, type Step, toolInput } from "@/lib/timeline";
 import { commandDuration, formatDuration, money } from "@/lib/types";
 import { type Notify, TerminalBlock } from "./terminal-block";
@@ -95,13 +96,13 @@ function Content({ step, running, notify }: { step: Step; running: boolean; noti
       return (
         <div className="turn-heading">
           <span>Turn {step.turn}</span>
-          <span className="font-mono text-xs text-muted-foreground">
+          <span className="tabular-nums text-xs text-muted-foreground">
             {money(event.data.usage.costUsd)} · {money(step.cumulative ?? 0)} total
           </span>
         </div>
       );
     case "run.created":
-      return <p className="text-muted-foreground">Run created</p>;
+      return <p className="text-muted-foreground">Task queued</p>;
     case "sandbox.ready":
       return <p className="text-muted-foreground">Sandbox ready</p>;
     case "run.state_changed":
@@ -114,10 +115,10 @@ function Content({ step, running, notify }: { step: Step; running: boolean; noti
           }
         >
           {event.data.to === "canceled"
-            ? "Run canceled"
+            ? "Task canceled"
             : event.data.to === "failed"
-              ? "Run failed"
-              : event.data.to.replaceAll("_", " ")}
+              ? "Task failed"
+              : taskStatusLabel(event.data.to)}
           {event.data.reason ? ` · ${event.data.reason}` : ""}
         </p>
       );
@@ -146,7 +147,7 @@ function Content({ step, running, notify }: { step: Step; running: boolean; noti
     case "budget.exceeded":
       return (
         <p className="reason-block">
-          Run stopped:{" "}
+          Task stopped:{" "}
           {(
             {
               maxCostUsd: "cost limit",
@@ -164,7 +165,7 @@ function Content({ step, running, notify }: { step: Step; running: boolean; noti
       return (
         <p className="reason-block">
           Waiting for approval to use {event.data.name}. Approval is not available here; you can
-          cancel this run.
+          cancel this task.
         </p>
       );
     case "approval.resolved":

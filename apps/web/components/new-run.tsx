@@ -2,9 +2,10 @@
 import type { ModelProvider } from "@nanogent/core";
 import { Play } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ProjectSession } from "@/lib/projects";
+import { publicRepoUrl, repoUrlMessage } from "@/lib/repository-url";
+import type { TaskTemplate } from "@/lib/templates";
 import { modelName, providerName } from "@/lib/types";
 import { ProviderIcon } from "./provider-icon";
 import { useRuns } from "./shell";
@@ -12,6 +13,7 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Kbd, Select } from "./ui/primitives";
 import { Textarea } from "./ui/textarea";
+import { useTaskSubmission } from "./use-task-submission";
 export function NewRun({
   models,
   defaultModel,
@@ -21,6 +23,7 @@ export function NewRun({
   initialProjectId,
   projects,
   session,
+  template,
 }: {
   models: { provider: ModelProvider; id: string; input: number; output: number; label?: string }[];
   defaultModel: string;
@@ -30,11 +33,11 @@ export function NewRun({
   initialProjectId: string;
   projects: { id: string; fullName: string; branch: string }[];
   session?: ProjectSession;
+  template?: TaskTemplate;
 }) {
-  const router = useRouter();
   const { allowance } = useRuns();
-  const [task, setTask] = useState("");
-  const [cost, setCost] = useState(Math.min(0.1, maxCost));
+  const [task, setTask] = useState(template?.prompt ?? "");
+  const [cost, setCost] = useState(Math.min(template?.maxCostUsd ?? 0.1, maxCost));
   const [provider, setProvider] = useState(defaultProvider);
   const [model, setModel] = useState(defaultModel);
   const providers = [...new Set(models.map((option) => option.provider))];
@@ -42,8 +45,7 @@ export function NewRun({
   const [projectId, setProjectId] = useState(initialProjectId);
   const pricing = choices.find(({ id }) => id === model);
   const [repoError, setRepoError] = useState("");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
+  const { submit, pending, error, setError } = useTaskSubmission();
   const sessionHref = session ? `/projects/${session.projectId}/sessions/${session.id}` : "/";
   return (
     <div className="new-run-page">
@@ -55,51 +57,33 @@ export function NewRun({
             if (!pending) event.currentTarget.requestSubmit();
           }
         }}
-        onSubmit={async (event) => {
+        onSubmit={(event) => {
           event.preventDefault();
-          if (pending) return;
-          setPending(true);
-          setError("");
           const form = new FormData(event.currentTarget);
           const verify = String(form.get("verifyCommand") ?? "").trim();
-          try {
-            const response = await fetch("/api/runs", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                ...(projectId ? { projectId } : { repoUrl: form.get("repoUrl") }),
-                ...(session && { sessionId: session.id }),
-                task: form.get("task"),
-                model: form.get("model"),
-                provider,
-                maxCostUsd: Number(form.get("maxCostUsd")),
-                setupCommands: String(form.get("setupCommands") ?? "")
-                  .split("\n")
-                  .map((s) => s.trim())
-                  .filter(Boolean),
-                ...(verify ? { verifyCommand: verify } : {}),
-              }),
-            });
-            const data = await response.json();
-            if (!response.ok) {
-              setError(data.error ?? "Could not submit run.");
-              setPending(false);
-              return;
-            }
-            router.push(`/runs/${data.id}${data.warning ? "?dispatch=pending" : ""}`);
-          } catch {
-            setError("Connection failed. Check your runs before trying again.");
-            setPending(false);
-          }
+          void submit({
+            ...(projectId
+              ? { projectId, ...(session && { sessionId: session.id }) }
+              : { repoUrl: String(form.get("repoUrl") ?? "") }),
+            task,
+            model,
+            provider,
+            maxCostUsd: cost,
+            setupCommands: String(form.get("setupCommands") ?? "")
+              .split("\n")
+              .map((s) => s.trim())
+              .filter(Boolean),
+            ...(verify ? { verifyCommand: verify } : {}),
+          });
         }}
       >
         <div className="new-run-scroll">
           <div className="mx-auto max-w-2xl space-y-6">
             <header>
               <Link href={sessionHref} className="text-sm text-muted-foreground hover:text-link">
-                {session ? "Back to session" : "All runs"}
+                {session ? "Back to session" : "Home"}
               </Link>
-              <h1 className="mt-5 text-2xl font-medium tracking-tight">New run</h1>
+              <h1 className="mt-5 page-title">New task</h1>
               <p className="mt-2 text-muted-foreground">Describe the change and how to check it.</p>
             </header>
             {session && (
@@ -134,7 +118,7 @@ export function NewRun({
                 </Select>
                 {projectId && (
                   <p className="mt-2 text-xs text-muted-foreground">
-                    Runs use the project’s pinned commit. Hosted sessions support public
+                    Tasks use the project’s pinned commit. Hosted sessions support public
                     repositories.
                   </p>
                 )}
@@ -154,24 +138,9 @@ export function NewRun({
                     aria-invalid={!!repoError}
                     aria-describedby="repo-help"
                     onChange={(event) => {
-                      let valid = true;
-                      try {
-                        const url = new URL(event.target.value);
-                        valid =
-                          url.protocol === "https:" &&
-                          ["github.com", "gitlab.com", "bitbucket.org"].includes(url.hostname) &&
-                          !url.username &&
-                          !url.password &&
-                          !url.port &&
-                          !url.search &&
-                          !url.hash &&
-                          /^\/[\w.-]+(?:\/[\w.-]+)+\/?$/.test(url.pathname);
-                      } catch {
-                        valid = !event.target.value;
-                      }
-                      const message = valid
-                        ? ""
-                        : "Use a public HTTPS repository on GitHub, GitLab, or Bitbucket.";
+                      const value = event.target.value;
+                      const message =
+                        !value || publicRepoUrl.safeParse(value).success ? "" : repoUrlMessage;
                       event.target.setCustomValidity(message);
                       setRepoError(message);
                     }}
@@ -201,7 +170,7 @@ export function NewRun({
                 required
                 maxLength={12000}
                 rows={6}
-                className="font-mono leading-6"
+                className="leading-6"
                 value={task}
                 onChange={(event) => {
                   setTask(event.target.value);
@@ -211,7 +180,7 @@ export function NewRun({
                 placeholder="Describe the changes, plan, or analysis you want."
               />
             </div>
-            <p className="mt-2 text-right font-mono text-xs text-muted-foreground">
+            <p className="mt-2 text-right tabular-nums text-xs text-muted-foreground">
               {task.length.toLocaleString()} / 12,000
             </p>
             <details className="border-y py-4">
@@ -226,12 +195,14 @@ export function NewRun({
                   </label>
                   <Input
                     id="verifyCommand"
+                    defaultValue={template?.verifyCommand}
                     name="verifyCommand"
                     maxLength={2000}
                     placeholder="npm test"
                   />
                   <p className="mt-2 text-sm text-muted-foreground">
-                    Runs after the task finishes. Leave empty for plans and other written results.
+                    The check starts after the task finishes. Leave empty for plans and other
+                    written results.
                   </p>
                 </div>
                 <div>
@@ -241,13 +212,14 @@ export function NewRun({
                   </label>
                   <Textarea
                     id="setupCommands"
+                    defaultValue={template?.setupCommands?.join("\n")}
                     name="setupCommands"
                     rows={3}
                     maxLength={20010}
                     placeholder="npm ci"
                   />
                   <p className="mt-2 text-sm text-muted-foreground">
-                    One command per line, up to 10. Runs before the task starts.
+                    Enter up to 10 commands, one per line. Setup happens before the task starts.
                   </p>
                 </div>
               </div>
@@ -308,12 +280,13 @@ export function NewRun({
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {providerName[provider]} receives task text, relevant source code and tool output
-                  for this run.
+                  for this task.
                 </p>
               </div>
               <div>
                 <label className="mb-2 block text-sm font-medium" htmlFor="maxCostUsd">
-                  Max cost (USD) <span className="float-right font-mono">${cost.toFixed(2)}</span>
+                  Max cost (USD){" "}
+                  <span className="float-right tabular-nums">${cost.toFixed(2)}</span>
                 </label>
                 <Input
                   id="maxCostUsd"
@@ -329,7 +302,7 @@ export function NewRun({
               </div>
             </div>
             <p className="rounded-md bg-panel p-3 text-sm text-muted-foreground">
-              Up to 3 active runs. The daily limit is ${dailyCap.toFixed(2)} USD and resets at
+              Up to 3 active tasks. The daily limit is ${dailyCap.toFixed(2)} USD and resets at
               midnight UTC.{" "}
               {allowance && `$${allowance.charged.toFixed(2)} spent or reserved today.`}
             </p>
@@ -343,11 +316,11 @@ export function NewRun({
           )}
           <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-end gap-x-3 gap-y-2">
             <Button asChild variant="ghost">
-              <Link href={sessionHref}>{session ? "Back to session" : "Back to runs"}</Link>
+              <Link href={sessionHref}>{session ? "Back to session" : "Back to Home"}</Link>
             </Button>
             <Button type="submit" disabled={pending}>
               <Play size={14} />
-              {pending ? "Submitting…" : "Start run"}
+              {pending ? "Submitting…" : "Start task"}
               <Kbd>⌘ / Ctrl Enter</Kbd>
             </Button>
           </div>

@@ -70,12 +70,12 @@ export function DraftConflictReview(props: ReviewProps) {
       ? "Review GitHub pull"
       : "Review draft conflict";
   const current = work ? "Work branch" : "Current draft";
-  const incoming = work ? "New base version" : pull ? "GitHub version" : "Run result";
+  const incoming = work ? "New base version" : pull ? "GitHub version" : "Task result";
   const baseline = work
     ? "Previous base version"
     : pull
       ? "Previous GitHub version"
-      : "File when the run started";
+      : "File when the task started";
   const hasChanges =
     pull || work
       ? !!review?.to && (review.from !== review.to || review.recovering)
@@ -209,7 +209,7 @@ export function DraftConflictReview(props: ReviewProps) {
                         ? "Use new base version"
                         : pull
                           ? "Use GitHub version"
-                          : "Use run result"}
+                          : "Use task result"}
                     </option>
                     <option value="edit">Edit merged text</option>
                   </Select>

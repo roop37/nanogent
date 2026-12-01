@@ -1,51 +1,43 @@
-import { Check, GitBranch, Terminal } from "lucide-react";
+import { Check, Terminal } from "lucide-react";
+import type { CSSProperties } from "react";
+
+const lines = [
+  { id: "test", text: "$ pnpm test activity", color: "text-link" },
+  {
+    id: "failure",
+    text: "Pagination skips records with the same timestamp",
+    color: "text-destructive",
+  },
+  { id: "patch", text: "Updated src/api/activity.ts", color: "text-muted-foreground" },
+  { id: "retest", text: "$ pnpm test activity", color: "text-link" },
+  { id: "passed", text: "12 tests passed", color: "text-success" },
+];
+
 export function TerminalDemo() {
-  const lines = [
-    ["start", "text-muted-foreground", "$ nanogent run"],
-    ["task", "text-foreground", "Fix cursor pagination on the activity feed"],
-    ["read", "text-link", "› read  src/api/activity.ts"],
-    ["first-test", "text-link", "› bash  pnpm test activity"],
-    ["failure", "text-destructive", "  FAIL  skips records with the same timestamp"],
-    ["edit", "text-link", "› edit  src/api/activity.ts"],
-    ["second-test", "text-link", "› bash  pnpm test activity"],
-    ["pass", "text-success", "  PASS  12 tests · 3 files"],
-    ["verify", "text-success", "✓ verified  All checks passed"],
-    ["changes", "text-muted-foreground", "  3 files changed  +42 −18"],
-  ];
   return (
     <aside className="auth-demo" aria-hidden="true">
-      <div className="max-w-lg">
-        <p className="mb-4 flex items-center gap-2 text-xs text-muted-foreground">
-          <GitBranch size={14} /> A workspace for the work in progress
-        </p>
-        <h2 className="text-3xl font-medium leading-tight tracking-tight">
-          A task. A tested change.
-          <br />
-          <span className="text-muted-foreground">The whole story in between.</span>
-        </h2>
+      <div className="auth-preview">
         <div className="terminal-demo">
-          <div className="flex items-center gap-2 border-b px-4 py-3 text-xs text-muted-foreground">
-            <Terminal size={14} /> activity-feed <span className="ml-auto">run / 0184</span>
+          <div className="terminal-demo-header">
+            <Terminal size={15} /> Task activity
           </div>
-          <div className="space-y-3 p-5 font-mono text-xs">
-            {lines.map(([id, color, line], i) => (
-              <div
+          <div className="terminal-demo-code">
+            <p className="mb-1 text-foreground">Fix pagination in the activity feed</p>
+            {lines.map(({ id, text, color }, index) => (
+              <p
                 key={id}
                 className={`terminal-line ${color}`}
-                style={{ "--delay": `${i * 0.6}s` } as React.CSSProperties}
+                style={{ "--delay": `${(index + 1) * 300}ms` } as CSSProperties}
               >
-                {line}
-              </div>
+                {text}
+              </p>
             ))}
           </div>
-          <div className="flex items-center gap-2 border-t px-4 py-2 text-xs text-muted-foreground">
-            <Check size={13} className="text-success" /> Change ready for review{" "}
-            <span className="ml-auto font-mono">$0.04</span>
+          <div className="terminal-demo-footer">
+            <Check size={14} className="text-success" /> Change ready for review
+            <span className="ml-auto tabular-nums">$0.04</span>
           </div>
         </div>
-        <p className="mt-6 text-xs text-muted-foreground">
-          Watch the commands. Check the tests. Review the diff.
-        </p>
       </div>
     </aside>
   );

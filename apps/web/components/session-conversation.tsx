@@ -55,7 +55,7 @@ export function SessionConversation({
         </div>
         {canRun &&
           (busy ? (
-            <Button disabled>Run in progress</Button>
+            <Button disabled>Task in progress</Button>
           ) : (
             <Button asChild>
               <Link href={`/runs/new?${new URLSearchParams({ project: projectId, session: id })}`}>
@@ -90,7 +90,7 @@ export function SessionConversation({
       </nav>
       {children ??
         (!history.length ? (
-          <p className="text-sm text-muted-foreground">No runs yet.</p>
+          <p className="text-sm text-muted-foreground">No tasks yet.</p>
         ) : (
           <ol className="space-y-4" aria-label="Session conversation">
             {history.map((run) => (
@@ -102,7 +102,7 @@ export function SessionConversation({
                     prefetch={false}
                     className="flex items-center gap-2 text-sm text-link"
                   >
-                    View run <Status state={run.state} />
+                    View task <Status state={run.state} />
                   </Link>
                 </div>
                 <p className="whitespace-pre-wrap break-words">{run.spec.task}</p>

@@ -36,23 +36,23 @@ const choices = z.strictObject({
 async function access(context: Context, needSnapshot: boolean) {
   const user = requireUser(await getSession());
   const id = RunIdSchema.safeParse((await context.params).id);
-  if (!id.success) throw new HttpError(404, "Run not found.");
+  if (!id.success) throw new HttpError(404, "Task not found.");
   const result = await withBackend(async (backend) => {
     const run = await backend.get(user.id, id.data);
-    if (!run?.projectId || !run.sessionId) throw new HttpError(404, "Session run not found.");
+    if (!run?.projectId || !run.sessionId) throw new HttpError(404, "Session task not found.");
     if (run.state !== "completed" || !run.result?.diff)
-      throw new HttpError(422, "This run has no completed patch to apply.");
+      throw new HttpError(422, "This task has no completed patch to apply.");
     const version = DraftVersionSchema.safeParse(run.draftVersion);
     if (!version.success)
-      throw new HttpError(422, "The run does not have a supported draft version.");
+      throw new HttpError(422, "The task does not have a supported draft version.");
     const base = commitSha.safeParse(run.spec.repo.ref);
-    if (!base.success) throw new HttpError(422, "The run does not have a saved base commit.");
+    if (!base.success) throw new HttpError(422, "The task does not have a saved base commit.");
     const snapshot =
       needSnapshot && version.data > 0
         ? await backend.draft?.(user.id, id.data)
         : { version: 0, files: [] };
     if (needSnapshot && snapshot?.version !== version.data)
-      throw new HttpError(409, "The run’s original draft snapshot is unavailable.");
+      throw new HttpError(409, "The task’s original draft snapshot is unavailable.");
     return {
       projectId: run.projectId,
       sessionId: run.sessionId,

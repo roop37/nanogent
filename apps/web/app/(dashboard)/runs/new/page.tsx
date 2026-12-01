@@ -6,13 +6,14 @@ import { pageUser } from "@/lib/server/auth";
 import { projectConfig } from "@/lib/server/project-runtime";
 import { withProjectStore } from "@/lib/server/project-store";
 import { settings } from "@/lib/server/settings";
+import { templates } from "@/lib/templates";
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ project?: string; session?: string }>;
+  searchParams: Promise<{ project?: string; session?: string; template?: string }>;
 }) {
   const user = await pageUser();
-  const { project, session: sessionId } = await searchParams;
+  const { project, session: sessionId, template: templateId } = await searchParams;
   const projects = await Promise.resolve()
     .then(() => (projectConfig() ? withProjectStore((store) => store.list(user.id)) : []))
     .catch((error: unknown) => {
@@ -26,11 +27,13 @@ export default async function Page({
     session = await withProjectStore((store) => store.session(user.id, project, sessionId));
     if (!session) notFound();
   }
+  const template = templates.find(({ id }) => id === templateId);
   const config = settings();
   const initialProjectId = project ?? projects[0]?.id ?? "";
   return (
     <NewRun
-      key={session?.id ?? initialProjectId}
+      key={`${session?.id ?? initialProjectId}:${template?.id ?? ""}`}
+      {...(template && { template })}
       defaultModel={config.defaultModel}
       defaultProvider={config.defaultProvider}
       maxCost={config.maxCost}
