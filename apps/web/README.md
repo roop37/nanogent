@@ -1,6 +1,6 @@
 # Web dashboard
 
-Next.js App Router, Neon Auth and Postgres. Users sign in with GitHub, Google or email and password, start runs, watch
+Next.js App Router, Neon Auth and Postgres. Users sign in with GitHub, Google or email and password, start tasks, watch
 them, review the diff, and work with imported GitHub repositories. This file is for working on the app. For everything
 else:
 
@@ -45,7 +45,7 @@ Route tests use fake sessions and controllers. Database tests start a disposable
 available and use a fake runner notifier; they cover quota accounting and competing submissions from separate pools. The
 browser tests (Playwright) start a local Next dev server with a scripted in-memory backend and a test session cookie, and
 never contact an external service. They cover sign-in redirects, social sign-in wiring, project import and branch pinning,
-submission, live events, reload recovery, cancellation, the command palette and the mobile drawer.
+submission, live events, reload recovery, cancellation, Home views, browser settings and the mobile drawer.
 
 The browser tests run from `scripts/check.sh` when Playwright's Chromium is installed:
 `pnpm --filter @nanogent/web exec playwright install chromium` (use `PLAYWRIGHT_BROWSERS_PATH` for another location).
@@ -65,26 +65,31 @@ advance on new event cursors, so a replay or an interrupted response can be fetc
 pnpm --filter @nanogent/web shots
 ```
 
-starts its own test-mode dev server, blocks external requests, and writes PNGs to the ignored `apps/web/.shots/` at
-1440 × 900 and 390 × 844: sign-in, sign-up, home (with runs and empty), new run, running, verified, failed, cancelled and
-long-diff runs, the command palette, the collapsed explorer and the mobile drawer and tabs. Reduced motion keeps the
-captures stable and the servers hide Next.js development indicators.
+starts a test-mode dev server, blocks external requests, and writes PNGs to the ignored `apps/web/.shots/`.
+It captures sign-in, each Home view, the first-task form, Settings and the palette on desktop. It also captures Home
+and sign-in on mobile, plus the new-task and task detail screens at both sizes. Reduced motion keeps captures stable.
 
 ## Using the interface
 
-The dark interface uses VS Code Dark Modern colours, Inter for text and JetBrains Mono for code and numbers (fonts are
-bundled, nothing loads from a font service). The frame has an activity bar, a resizable run explorer (220 to 420 px),
-session editor tabs and a status bar with the day's budget. Below 900 px the explorer becomes a drawer and tabs become a
-title switcher.
+The dark interface uses bundled Inter for text and JetBrains Mono for code and identifiers. The labelled sidebar
+links to Home, Templates and Settings, and lists tasks by status, repository or recency. Drag its edge or use the
+arrow keys on the resize handle to set its width between 240 and 320 px. Below 900 px it opens as a drawer.
 
-- **Shortcuts:** Cmd/Ctrl+K command palette (commands and runs), Cmd/Ctrl+B toggle the explorer, N new run outside a text
-  field, Cmd/Ctrl+Enter submit the new-run form, Cmd/Ctrl+. cancel the open run. In the explorer, up/down moves and Enter
-  opens. In a diff, J and K move between files and `[` / `]` collapse or expand all files.
+Home offers a table, board and timeline with shared filters and search. An empty account can start a task with a
+public repository URL and an optional template. The task form also opens directly from Templates.
+
+Settings apply immediately and persist in the browser. Export and import use a versioned JSON file. The status bar
+shows connection state, today's budget and the default model.
+
+- **Shortcuts:** Cmd/Ctrl+K opens the command palette. Cmd/Ctrl+B toggles the sidebar. N opens New task outside a
+  text field. Cmd/Ctrl+Enter submits the task form. Cmd/Ctrl+. opens task cancellation. In the sidebar and Home
+  table, arrow keys move between tasks and Enter opens the focused task. In a diff, J and K move between files and
+  `[` / `]` collapse or expand all files.
 - **Polling:** the run list refreshes every five seconds while any run is active and every thirty seconds otherwise.
   Hidden tabs stop all polling and abort outstanding requests; returning to the tab refreshes at once. Keeping polling
   quiet matters because the free Neon database sleeps only when nothing queries it.
-- **Tabs** last for the browser session; if storage is denied they fall back to memory. "Today" and "Earlier" use UTC dates.
-- **Run review:** Result shows the full written answer (or the summary for a code change) with a copy button. Activity
+- **Tabs** last for the browser session. If storage is denied they fall back to memory. Grouping by day uses UTC dates.
+- **Task review:** Result shows the full written answer (or the summary for a code change) with a copy button. Activity
   groups each command with its output and follows new events; scroll up to read, "Jump to latest" to follow again. Changes
   shows the patch, with a split view from 1100 px, expandable context limited to what the patch contains, the first 2,000
   lines of long files until "Show rest", and copy or download of the whole patch. Verification shows the harness command,
