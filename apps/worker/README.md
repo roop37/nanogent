@@ -4,109 +4,58 @@ A long-running process that executes hosted runs. It reads `queued` runs from Po
 on the same host (or in Daytona), and writes events and the result back. It only makes outbound connections, apart
 from one small HTTP endpoint the web app uses to wake it up.
 
-## Configuration
+Settings are in [docs/configuration.md](../../docs/configuration.md#runner). Installing, updating and troubleshooting the
+service are in [docs/operations.md](../../docs/operations.md). The threat model is in
+[docs/security.md](../../docs/security.md#runner-host). This file covers how the process behaves.
 
-Set these in the process environment (for example a systemd `EnvironmentFile` readable only by the service user). Do
-not put them in the repository.
+## How it works
 
-| Variable | Purpose | Default |
-| --- | --- | --- |
-| `NANOGENT_DATABASE_URL` | Postgres connection URL | required |
-| `NANOGENT_ANTHROPIC_API_KEY` | Required for Anthropic runs | |
-| `NANOGENT_OPENAI_API_KEY` | Required for OpenAI runs | |
-| `NANOGENT_OPENROUTER_API_KEY` | Required for OpenRouter runs | |
-| `NANOGENT_WAKE_SECRET` | Shared with the web app; at least 32 characters | required |
-| `NANOGENT_ENV` | `development`, `test` or `production` | `development` |
-| `NANOGENT_SANDBOX` | `docker` or `daytona` | `docker` |
-| `DAYTONA_API_KEY` | Only for `NANOGENT_SANDBOX=daytona` | |
-| `NANOGENT_CONCURRENCY` | Runs at the same time | `2` |
-| `NANOGENT_RUNNER_PORT` | Port for `POST /wake` and `GET /healthz` | `8787` |
-| `NANOGENT_SWEEP_SEC` | Idle look-up interval | `900` |
-| `NANOGENT_DRAIN_SEC` | Time given to running runs on shutdown | `300` |
+- **Finding work.** It looks in the database when it is woken, every five seconds while it has runs in progress, and every
+  `NANOGENT_SWEEP_SEC` (15 minutes) otherwise. It does not poll while idle on purpose: a scale-to-zero database would
+  never sleep.
+- **Waking.** After saving a run the web app posts `{ "runId": "..." }` to `NANOGENT_RUNNER_URL` with an
+  `x-nanogent-signature` header (`t=<unix seconds>,v1=<hmac-sha256 of "<t>.<body>">`). Wrong, missing or
+  older-than-a-minute signatures get a 401; bodies over 2 KB get a 413; more than five accepted calls a second get a 429.
+  `GET /healthz` answers `ok`. If a wake-up is lost, the run starts on the next sweep.
+- **Running.** Up to `NANOGENT_CONCURRENCY` runs at once. Each takes a Postgres advisory lock, so a second runner (or a
+  duplicate wake-up) never executes the same run twice. A run found `running` with no live worker is marked failed.
+- **Providers and keys.** The run carries its provider and model; the runner uses the matching key from its environment and
+  needs at least one. It never passes a key, the database URL or any GitHub credential to a sandbox.
+- **Stopping.** On `SIGTERM` it stops taking runs and gives running ones `NANOGENT_DRAIN_SEC` to finish, then cancels them.
 
-The runner needs at least one provider key. The web app validates the submitted provider and model pair against its
-configured catalog. The runner reads the choice from the saved run spec.
-
-### Model catalogs
-
-Set `NANOGENT_OPENAI_MODELS` and `NANOGENT_OPENROUTER_MODELS` as JSON arrays on both the runner and Vercel.
-Each entry has `id`, `label`, `input` and `output`. Rates are USD per million tokens. Direct OpenAI can specify
-`cacheRead` and `cacheWrite`. OpenRouter uses `input` and `output` as routing price ceilings and records the cost
-reported for each request.
-
-Example value for `NANOGENT_OPENAI_MODELS`:
-
-```json
-[{"id":"gpt-4.1-mini","label":"GPT-4.1 mini","input":0.4,"output":1.6,"cacheRead":0.1}]
-```
-
-Example value for `NANOGENT_OPENROUTER_MODELS`:
-
-```json
-[{"id":"google/gemini-4-hydrogen","label":"Gemini 4 Hydrogen","input":1.5,"output":7.5},{"id":"deepseek/deepseek-v3.2","label":"DeepSeek V3.2","input":0.3,"output":0.8}]
-```
-
-Choose text models with Chat Completions function calling. OpenRouter only uses routes compatible with the
-requested pricing and data collection settings. Check each model's current support and pricing, then run a live
-eval from a configured environment before exposing it on Vercel.
-[OpenAI model docs](https://developers.openai.com/api/docs/models), [OpenRouter model catalog](https://openrouter.ai/models),
-[OpenRouter routing settings](https://openrouter.ai/docs/guides/routing/provider-selection).
-
-```sh
-pnpm eval --tasks evals/baseline --provider openai --model gpt-4.1-mini --max-cost 0.15
-pnpm eval --tasks evals/baseline --provider openrouter --model google/gemini-4-hydrogen --max-cost 0.15
-```
-
-These commands make paid model requests. Enable the catalog on Vercel after validating the selected models and
-updating the runner. Keep provider keys in the runner environment.
-
-
-## Running
+## Running it
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm db:migrate          # once per database
+pnpm db:migrate          # first time, and on every release that adds a migration; see docs/operations.md
 pnpm build
 pnpm sandbox:build       # builds the sandbox image
 node apps/worker/dist/main.js
 ```
 
 [`deploy/nanogent-runner.service`](deploy/nanogent-runner.service) is a systemd unit for this. It assumes a dedicated
-`nanogent` user (uid 1002) with rootless Docker, the checkout in `/opt/nanogent/repo` and the variables above in
-`/etc/nanogent/runner.env` (`root:nanogent`, mode 640). Rootless Docker needs `DOCKER_HOST=unix:///run/user/1002/docker.sock`
-in that file; see [security](../../docs/security.md#runner-host).
+`nanogent` user (uid 1002) with rootless Docker, the checkout in `/opt/nanogent/repo` and the variables in
+`/etc/nanogent/runner.env` (`root:nanogent`, mode 640), including
+`DOCKER_HOST=unix:///run/user/1002/docker.sock`.
 
-## Updating a running service
+Updating a running service (pull, build, rebuild the sandbox image when `packages/sandbox/docker` changed, restart,
+check) is in [docs/operations.md](../../docs/operations.md#updating-the-runner).
 
-On the runner host, update the service checkout on `main` and build the runner and its workspace dependencies:
+## Trying a model provider
 
-```sh
-cd /opt/nanogent/repo
-git pull --ff-only
-pnpm install --frozen-lockfile
-pnpm --filter @nanogent/worker... build
-```
-
-Restart `nanogent-runner` through systemd and check its local health endpoint. Use the configured port if it differs
-from 8787. Restarting lets active runs drain within the service timeout and loads the updated system prompt.
-Run `pnpm sandbox:build` before restarting a Docker runner when the sandbox image changes. Draft file deletion
-requires the updated image.
+The OpenAI and OpenRouter catalogs are described in [docs/configuration.md](../../docs/configuration.md#model-catalogs).
+To evaluate a model before offering it to users, run the dependency-backed tasks against it from a shell that has the
+provider key. These commands make paid requests:
 
 ```sh
-sudo systemctl restart nanogent-runner
-curl --fail --silent --show-error http://127.0.0.1:8787/healthz
+pnpm eval --tasks evals/baseline --provider openai --model gpt-4.1-mini --max-cost 0.15
+pnpm eval --tasks evals/baseline --provider openrouter --model vendor/model --max-cost 0.15
 ```
 
-The health endpoint confirms the runner is listening. A hosted task confirms queue pickup and execution.
-
-## Waking the runner
-
-After saving a run the web app posts `{ "runId": "..." }` to `NANOGENT_RUNNER_URL` with an `x-nanogent-signature`
-header (`t=<unix seconds>,v1=<hmac-sha256 of "<t>.<body>">`). Wrong, missing or older-than-a-minute signatures get a
-401. Open the port in the host's firewall; nothing else needs to be reachable. If the wake-up is lost, the run starts
-on the next sweep.
+(`pnpm eval` rebuilds the workspace first.) Enable the catalog on Vercel only after the runner has been updated and the
+results are acceptable.
 
 ## Tests
 
-`pnpm --filter @nanogent/worker test` runs the loop and the wake-up endpoint against fakes, and the stored-run
-executor against a disposable Postgres when Docker is available.
+`pnpm --filter @nanogent/worker test` runs the loop and the wake-up endpoint against fakes, and the stored-run executor
+against a disposable Postgres when Docker is available.
