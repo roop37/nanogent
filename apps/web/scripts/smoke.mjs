@@ -4,6 +4,7 @@ import { chromium } from "@playwright/test";
 
 const shots = process.argv.includes("--shots");
 const label = shots ? "screenshots" : "smoke";
+const listOnly = process.argv.includes("--list");
 
 // Only local test configuration reaches the child process.
 const env = Object.fromEntries(
@@ -22,7 +23,7 @@ const env = Object.fromEntries(
   ),
 );
 
-if (!existsSync(chromium.executablePath())) {
+if (!listOnly && !existsSync(chromium.executablePath())) {
   // CI sets this so a missing browser fails the build instead of silently skipping the tests.
   if (process.env.NANOGENT_REQUIRE_BROWSER === "1") {
     console.error(`FAIL web ${label}: Playwright Chromium is required here but is not installed.`);
@@ -34,8 +35,10 @@ if (!existsSync(chromium.executablePath())) {
   process.exit(0);
 }
 try {
-  const browser = await chromium.launch({ env });
-  await browser.close();
+  if (!listOnly) {
+    const browser = await chromium.launch({ env });
+    await browser.close();
+  }
 } catch (error) {
   const message = error instanceof Error ? error.message : "";
   if (

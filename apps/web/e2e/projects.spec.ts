@@ -53,7 +53,7 @@ test("imports projects, pins branches and starts independent runs from their sav
       });
       expect(stale.status()).toBe(409);
     }
-    await page.getByRole("main").getByRole("link", { name: "New run", exact: true }).click();
+    await page.getByRole("main").getByRole("link", { name: "New task", exact: true }).click();
     await expect(page).toHaveURL(newRunPath, { timeout: 15_000 });
     await expect(page.getByLabel("Repository source")).toHaveValue(publicProjectId ?? "");
     await expect(page.getByLabel("Public repository URL")).toHaveCount(0);
@@ -72,7 +72,7 @@ test("imports projects, pins branches and starts independent runs from their sav
         (response) =>
           response.url().endsWith("/api/runs") && response.request().method() === "POST",
       ),
-      page.getByRole("button", { name: "Start run" }).click({ timeout: 10_000 }),
+      page.getByRole("button", { name: "Start task" }).click({ timeout: 10_000 }),
     ]);
     expect(response.status()).toBe(202);
     const { id } = await response.json();
@@ -104,7 +104,7 @@ test("imports projects, pins branches and starts independent runs from their sav
   const sessions = page.getByRole("region", { name: "Project sessions" });
   for (const task of tasks)
     await expect(sessions.getByRole("link", { name: new RegExp(task) })).toBeVisible();
-  const newRun = page.getByRole("link", { name: "New run", exact: true }).first();
+  const newRun = page.getByRole("link", { name: "New task", exact: true }).first();
   await expect(newRun).toHaveAttribute("href", newRunPath);
   await newRun.click();
   await expect(page).toHaveURL(newRunPath, { timeout: 15_000 });
@@ -174,7 +174,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
         (response) =>
           response.url().endsWith("/api/runs") && response.request().method() === "POST",
       ),
-      page.getByRole("button", { name: "Start run" }).click({ timeout: 10_000 }),
+      page.getByRole("button", { name: "Start task" }).click({ timeout: 10_000 }),
     ]);
     expect(response.status()).toBe(202);
     const { id } = await response.json();
@@ -199,12 +199,12 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   });
   expect(staleDraft.status()).toBe(409);
   await page.getByRole("link", { name: "Start session", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "New run", exact: true })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "New task", exact: true })).toBeVisible({
     timeout: 15_000,
   });
   await expect(page.getByLabel("Repository source")).toHaveCount(0);
   const firstRunId = await submit("Review the existing documentation");
-  await expect(page.locator(".run-header").getByText("completed", { exact: true })).toBeVisible({
+  await expect(page.locator(".run-header").getByText("Verified", { exact: true })).toBeVisible({
     timeout: 15_000,
   });
   const firstRun = await context.request.get(`/api/runs/${firstRunId}`);
@@ -228,7 +228,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
     page.reload(),
   ]);
   await expect(
-    page.getByText(/The session draft has changed since this run started/),
+    page.getByText(/The session draft has changed since this task started/),
   ).toBeVisible();
   const resolutionPath = `/api/runs/${firstRunId}/apply`;
   await page.getByRole("button", { name: "Review conflict", exact: true }).click();
@@ -255,7 +255,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   expect(moved.status()).toBe(200);
   await page.goto(projectPath);
   const second = await createSession("Release notes");
-  await expect(page.getByText("No runs yet.")).toBeVisible();
+  await expect(page.getByText("No tasks yet.")).toBeVisible();
   await expect(page.getByText("feature/docs · 12345678").filter({ visible: true })).toBeVisible();
   await editors.getByRole("link", { name: "Documentation", exact: true }).click();
   await expect(page).toHaveURL(first, { timeout: 15_000 });
@@ -302,7 +302,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   const duplicate = await context.request.post("/api/runs", { data: otherTask });
   expect(duplicate.status()).toBe(409);
   await page.goto(`/runs/${otherRunId}`);
-  await expect(page.locator(".run-header").getByText("completed", { exact: true })).toBeVisible({
+  await expect(page.locator(".run-header").getByText("Verified", { exact: true })).toBeVisible({
     timeout: 15_000,
   });
   await page.getByRole("button", { name: "Apply to draft", exact: true }).click();

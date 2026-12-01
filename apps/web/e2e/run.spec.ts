@@ -56,7 +56,7 @@ test("signed-in submission streams events, survives reload, and shows a verified
     (response) =>
       new URL(response.url()).pathname === "/api/runs" && response.request().method() === "POST",
   );
-  await page.getByRole("button", { name: "Start run" }).click();
+  await page.getByRole("button", { name: "Start task" }).click();
   const submitted = await submission;
   expect(submitted.status()).toBe(202);
   const { id } = await submitted.json();
@@ -67,7 +67,7 @@ test("signed-in submission streams events, survives reload, and shows a verified
   const activity = page.getByRole("region", { name: "Activity", exact: true });
   await expect(activity.getByText("$ npm test", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("main").locator(".run-header").getByText("running", { exact: true }),
+    page.getByRole("main").locator(".run-header").getByText("Running", { exact: true }),
   ).toBeVisible();
   await activity.getByRole("button", { name: "Show all 18 lines" }).click();
   await expect(activity.getByText("Test 18: addition failed", { exact: false })).toBeVisible();
@@ -97,7 +97,7 @@ test("signed-in submission streams events, survives reload, and shows a verified
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
     "diff --git a/calc.js",
   );
-  await expect(page.getByRole("button", { name: "Cancel run", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Cancel task", exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("main").locator(".verification-badge")).toHaveText("Verified");
   await expect(activity.getByText("str_replace calc.js", { exact: true })).toHaveCount(1);
@@ -165,13 +165,17 @@ test("an active run can be canceled with confirmation and the keyboard shortcut"
     route.fulfill({ json: { events: [], nextSeq: 1, hasMore: false } }),
   );
   const response = await context.request.post("/api/runs", {
-    data: { repoUrl: "https://github.com/example/calc", task: "Cancel this run", maxCostUsd: 0.01 },
+    data: {
+      repoUrl: "https://github.com/example/calc",
+      task: "Cancel this task",
+      maxCostUsd: 0.01,
+    },
   });
   expect(response.status()).toBe(202);
   const { id } = await response.json();
   await page.goto(`/runs/${id}`);
-  await page.getByRole("button", { name: "Cancel run", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Cancel this run?", exact: true });
+  await page.getByRole("button", { name: "Cancel task", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Cancel this task?", exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Keep running" }).click();
   await expect(dialog).not.toBeVisible();
@@ -179,9 +183,9 @@ test("an active run can be canceled with confirmation and the keyboard shortcut"
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Confirm cancel" }).click();
   await expect(
-    page.getByRole("main").locator(".run-header").getByText("canceled", { exact: true }),
+    page.getByRole("main").locator(".run-header").getByText("Canceled", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Cancel run", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Cancel task", exact: true })).toHaveCount(0);
 });
 
 test("a running snapshot stays available across resize, reload and offline recovery", async ({
@@ -204,15 +208,15 @@ test("a running snapshot stays available across resize, reload and offline recov
   const resized = await divider.getAttribute("aria-valuenow");
   await page.reload();
   await expect(divider).toHaveAttribute("aria-valuenow", resized ?? "");
-  await expect(clock).not.toHaveText("—");
+  await expect(clock).not.toHaveText("-");
   await context.setOffline(true);
   const notice = page.getByRole("main").getByRole("alert");
   await expect(notice).toContainText("You are offline.");
-  await expect(page.locator(".status-bar")).toContainText("Offline");
+  await expect(page.getByRole("img", { name: "Offline" })).toBeVisible();
   await expect(diff).toContainText("withCredentials: true");
   await context.setOffline(false);
   await expect(notice).toHaveCount(0);
-  await expect(page.locator(".status-bar")).toContainText("Connected");
+  await expect(page.getByRole("img", { name: "Connected" })).toBeVisible();
 });
 
 test("large patches, file navigation, events and panel controls", async ({ page, context }) => {
