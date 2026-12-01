@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { SettingsProvider } from "@/lib/settings";
 import "./globals.css";
 
 const inter = localFont({
@@ -18,12 +19,14 @@ const mono = localFont({
 });
 export const metadata: Metadata = {
   title: "Nanogent",
-  description: "Run a task. Review the change.",
+  description: "Start a task. Review the change.",
 };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${inter.variable} ${mono.variable}`}>
-      <body>{children}</body>
+      <body>
+        <SettingsProvider>{children}</SettingsProvider>
+      </body>
     </html>
   );
 }

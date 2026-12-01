@@ -8,7 +8,7 @@ import { type ComponentProps, type ReactNode, useEffect } from "react";
 import { cn } from "@/lib/utils";
 export function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="rounded border border-input px-1.5 py-0.5 text-[10px] text-muted-foreground">
+    <kbd className="rounded border border-[var(--border-strong)] px-1 py-0.5 text-xs text-muted-foreground">
       {children}
     </kbd>
   );
@@ -25,7 +25,7 @@ export function Skeleton({ className }: { className?: string }) {
 export function Select({ className, ...props }: ComponentProps<"select">) {
   return (
     <select
-      className={cn("h-9 rounded border border-input bg-input-background px-3", className)}
+      className={cn("h-9 rounded-md border border-input bg-input-background px-3", className)}
       {...props}
     />
   );
@@ -39,7 +39,7 @@ export function Tooltip({ children, label }: { children: ReactNode; label: strin
           <TooltipPrimitive.Content
             side="right"
             sideOffset={8}
-            className="z-[70] rounded border border-input bg-background px-2 py-1 text-xs"
+            className="z-[70] rounded-[var(--surface-radius)] border bg-[var(--overlay)] px-2 py-1 text-xs shadow-[var(--overlay-shadow)]"
           >
             {label}
           </TooltipPrimitive.Content>
@@ -84,12 +84,38 @@ export function Dialog({
     </DialogPrimitive.Root>
   );
 }
-export function Popover({ trigger, children }: { trigger: ReactNode; children: ReactNode }) {
+export function Popover({
+  trigger,
+  children,
+  label,
+  open,
+  onOpenChange,
+  side = "top",
+  align = "start",
+}: {
+  trigger: ReactNode;
+  children: ReactNode;
+  label: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  side?: "top" | "bottom";
+  align?: "start" | "end";
+}) {
   return (
-    <PopoverPrimitive.Root>
+    <PopoverPrimitive.Root
+      {...(open !== undefined && { open })}
+      {...(onOpenChange && { onOpenChange })}
+    >
       <PopoverPrimitive.Trigger asChild>{trigger}</PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
-        <PopoverPrimitive.Content side="top" align="start" sideOffset={8} className="popover">
+        <PopoverPrimitive.Content
+          aria-label={label}
+          side={side}
+          align={align}
+          sideOffset={8}
+          className="popover"
+          collisionPadding={12}
+        >
           {children}
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
@@ -116,7 +142,7 @@ export function Toast({ message, dismiss }: { message: string; dismiss: () => vo
     return () => clearTimeout(timer);
   }, [message, dismiss]);
   return message ? (
-    <output className="fixed bottom-9 right-4 z-[80] flex max-w-[calc(100vw-32px)] items-center gap-5 rounded border border-input bg-background px-4 py-3">
+    <output className="fixed bottom-9 right-4 z-[80] flex max-w-[calc(100vw-32px)] items-center gap-5 rounded-[var(--surface-radius)] border bg-[var(--overlay)] px-4 py-3 shadow-[var(--overlay-shadow)]">
       {message}
       <button type="button" onClick={dismiss} aria-label="Dismiss notification">
         <X size={14} />

@@ -93,7 +93,7 @@ export function TerminalBlock({
         </button>
       )}
       {truncated && (
-        <p className="px-3 pb-2 text-xs text-warning">Output truncated by the run limit.</p>
+        <p className="px-3 pb-2 text-xs text-warning">Output truncated by the task limit.</p>
       )}
     </div>
   );
