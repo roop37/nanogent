@@ -40,6 +40,8 @@ node apps/worker/dist/main.js
 
 Updating a running service (pull, build, rebuild the sandbox image when `packages/sandbox/docker` changed, restart,
 check) is in [docs/operations.md](../../docs/operations.md#updating-the-runner).
+The `deploy/` folder also holds `nanogent-deploy` and `nanogent-deploy-ssh`, the scripts the release pipeline uses on
+the host (see [docs/operations.md](../../docs/operations.md#releasing)).
 
 ## Trying a model provider
 

@@ -134,6 +134,11 @@ network cut after setup described above apply. On the host:
   provider's resolver is allowed. Before the rules were added (checked 2026-12-01) a sandbox could read the metadata service
   and connect to the host's private address. The exact rules are in [operations.md](operations.md#the-runner-host); the
   public internet remains reachable during setup.
+- **Deploy access.** The release pipeline reaches the host with a dedicated `deploy` user whose key can run one command,
+  `deploy <sha>`: a forced command with `restrict` (no shell, no terminal, no forwarding), which calls a root-owned script
+  through a sudo rule that allows only that script. The script accepts only a 40-character sha that is on `origin/main`,
+  builds as the service user and restarts the service. The host's SSH key is pinned in the pipeline, and the pipeline's
+  secrets live in a GitHub environment that only `main` can use, so pull requests and forks cannot reach the key.
 - Do not run other services that hold secrets under the same user. A dedicated machine is better than a shared one.
 
 ## Known gaps
