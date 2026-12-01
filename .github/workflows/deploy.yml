@@ -1,0 +1,88 @@
+name: Deploy
+
+# Runs after CI passes on main. One pipeline, always in this order, so the database, the runner and the web app
+# never get ahead of each other: migrate, update the runner, deploy the web app, check both.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit on main to deploy. Empty means the newest commit. Use an older one to roll back.
+        required: false
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    # Switched on with the repository variable DEPLOY_ENABLED once the production environment has its secrets.
+    if: >-
+      vars.DEPLOY_ENABLED == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      SHA: ${{ github.event.inputs.sha || github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+
+      - name: The commit must be on main
+        run: git merge-base --is-ancestor "$SHA" origin/main
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Migrate the database
+        run: pnpm db:migrate
+        env:
+          NANOGENT_DATABASE_URL: ${{ secrets.NANOGENT_DATABASE_URL }}
+
+      - name: Update the runner
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=20 "deploy@$DEPLOY_HOST" "deploy $SHA"
+
+      - name: Deploy the web app
+        run: npx --yes vercel@65.12.1 deploy --prod --yes --token "$VERCEL_TOKEN"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+
+      - name: Check both services
+        env:
+          WEB_URL: ${{ vars.WEB_URL }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          for i in $(seq 1 12); do
+            curl --fail --silent --show-error --max-time 10 "$WEB_URL/sign-in" -o /dev/null && break
+            [ "$i" = 12 ] && exit 1
+            sleep 5
+          done
+          curl --fail --silent --show-error --max-time 10 "http://$DEPLOY_HOST:8787/healthz"
+          echo
+          echo "deployed $SHA"
