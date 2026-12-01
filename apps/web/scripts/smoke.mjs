@@ -17,11 +17,17 @@ const env = Object.fromEntries(
       "SystemRoot",
       "PLAYWRIGHT_BROWSERS_PATH",
       "CI",
+      "NANOGENT_REQUIRE_BROWSER",
     ].includes(name),
   ),
 );
 
 if (!existsSync(chromium.executablePath())) {
+  // CI sets this so a missing browser fails the build instead of silently skipping the tests.
+  if (process.env.NANOGENT_REQUIRE_BROWSER === "1") {
+    console.error(`FAIL web ${label}: Playwright Chromium is required here but is not installed.`);
+    process.exit(1);
+  }
   console.log(
     `SKIP web ${label}: Playwright Chromium is not installed. Run pnpm --filter @nanogent/web exec playwright install chromium.`,
   );
