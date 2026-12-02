@@ -1,9 +1,11 @@
 "use client";
 
 import {
+  ArrowRight,
   ChevronRight,
   FolderGit2,
   House,
+  Inbox,
   LayoutTemplate,
   ListFilter,
   Search,
@@ -14,7 +16,7 @@ import type { KeyboardEvent } from "react";
 import type { Project } from "@/lib/projects";
 import { groupingLabels, groupings, useSettings } from "@/lib/settings";
 import { sidebarGroups, taskStatusLabel } from "@/lib/task-views";
-import { money, type RunView } from "@/lib/types";
+import { type RunView, taskCost } from "@/lib/types";
 import { relativeTime, repoName } from "@/lib/workspace";
 import { StatusDot } from "./status";
 import { Kbd, Popover } from "./ui/primitives";
@@ -42,10 +44,12 @@ export function moveTaskFocus(event: KeyboardEvent<HTMLElement>) {
 export function WorkspaceNavigation({
   pathname,
   projects,
+  attentionCount,
   close,
 }: {
   pathname: string;
   projects: Pick<Project, "id" | "fullName">[] | null;
+  attentionCount: number;
   close: () => void;
 }) {
   return (
@@ -66,6 +70,14 @@ export function WorkspaceNavigation({
           >
             <Icon size={16} aria-hidden />
             {label}
+            {href === "/" && attentionCount > 0 && (
+              <span className="nav-attention-count">
+                <span aria-hidden>{attentionCount}</span>
+                <span className="sr-only">
+                  {attentionCount} {attentionCount === 1 ? "task needs" : "tasks need"} you
+                </span>
+              </span>
+            )}
           </Link>
         ))}
       </nav>
@@ -95,17 +107,22 @@ export function TaskNavigation({
   pathname,
   close,
   find,
+  findKeys,
+  newTaskHref,
 }: {
   runs: RunView[];
   clock: number;
   pathname: string;
   close: () => void;
   find: () => void;
+  findKeys: string[];
+  newTaskHref: string;
 }) {
   const { settings, update } = useSettings();
-  const groups = sidebarGroups(runs, settings.taskGrouping, clock);
+  const groups = sidebarGroups(runs, settings.taskGrouping, settings.sidebarTasks);
+  const hasTasks = groups.some((group) => group.runs.length);
   return (
-    <div className="sidebar-tasks">
+    <section className="sidebar-tasks" aria-label="Tasks">
       <div className="sidebar-list-header">
         <h2>Tasks</h2>
         <Popover
@@ -142,11 +159,19 @@ export function TaskNavigation({
       <button type="button" className="sidebar-search" onClick={find}>
         <Search size={15} aria-hidden />
         Find a task
-        <Kbd>⌘ K</Kbd>
+        <Kbd>{findKeys.join(" ")}</Kbd>
       </button>
       <nav aria-label="Task explorer" className="sidebar-scroll" onKeyDown={moveTaskFocus}>
-        {runs.length === 0 ? (
-          <p className="sidebar-empty">Tasks will appear here.</p>
+        {!hasTasks ? (
+          <div className="sidebar-empty">
+            <Inbox size={20} aria-hidden />
+            <p>{runs.length ? "No active tasks" : "No tasks yet"}</p>
+            {!runs.length && (
+              <Link href={newTaskHref} onClick={close}>
+                Start your first task
+              </Link>
+            )}
+          </div>
         ) : (
           groups.map(({ label, runs }) => {
             const rows = runs.map((run) => {
@@ -167,7 +192,7 @@ export function TaskNavigation({
                     <span className="run-row-meta">
                       <span className="truncate">{repoName(run)}</span>
                       <time dateTime={run.createdAt}>{relativeTime(run.createdAt, clock)}</time>
-                      <span className="run-row-cost">{money(run.progress.costUsd)}</span>
+                      <span className="run-row-cost">{taskCost(run.progress.costUsd)}</span>
                     </span>
                     <span className="sr-only">
                       {taskStatusLabel(run.state, run.result?.verified)}
@@ -191,6 +216,11 @@ export function TaskNavigation({
           })
         )}
       </nav>
-    </div>
+      {!!runs.length && (
+        <Link className="sidebar-view-all" href="/" onClick={close}>
+          View all tasks <ArrowRight size={14} aria-hidden />
+        </Link>
+      )}
+    </section>
   );
 }

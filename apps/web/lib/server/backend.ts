@@ -10,6 +10,7 @@ import type { RunView } from "../types";
 import type { Backend } from "./api";
 import { withWebDatabase } from "./db";
 import { eventPage } from "./event-page";
+import { runPreview } from "./run-preview";
 
 export function createBackend(db: PostgresRunStore["db"], notifier?: RunnerNotifier): Backend {
   const store = new PostgresRunStore(db);
@@ -17,6 +18,7 @@ export function createBackend(db: PostgresRunStore["db"], notifier?: RunnerNotif
   async function views(
     owner: string,
     records: Awaited<ReturnType<typeof store.list>>,
+    preview = false,
   ): Promise<RunView[]> {
     if (records.length === 0) return [];
     const rows = await db
@@ -24,6 +26,10 @@ export function createBackend(db: PostgresRunStore["db"], notifier?: RunnerNotif
         id: schema.runs.id,
         createdAt: schema.runs.createdAt,
         updatedAt: schema.runs.updatedAt,
+        runningSince: sql`max(${schema.runEvents.ts}) filter (
+          where ${schema.runEvents.type} = 'run.state_changed'
+          and ${schema.runEvents.data}->>'to' = 'running'
+        )`.mapWith(schema.runs.createdAt),
         currentDraftVersion: sql<
           number | null
         >`(select draft_version from project_sessions where id = ${schema.runs.sessionId})`,
@@ -60,6 +66,11 @@ export function createBackend(db: PostgresRunStore["db"], notifier?: RunnerNotif
           }),
           state: record.state,
           ...(record.result ? { result: record.result } : {}),
+          ...(preview && runPreview(record.result)),
+          ...(record.state === "running" &&
+            row.runningSince && {
+              runningSince: row.runningSince.toISOString(),
+            }),
           cancelRequested: record.cancelRequested,
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
@@ -84,6 +95,7 @@ export function createBackend(db: PostgresRunStore["db"], notifier?: RunnerNotif
           ...(projectId && { projectId }),
           ...(sessionId && { sessionId }),
         }),
+        true,
       ),
     get: async (owner, id) => {
       const [owned] = await db

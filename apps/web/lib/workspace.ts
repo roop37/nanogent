@@ -1,17 +1,9 @@
 import { z } from "zod";
-import { active, type RunView } from "./types";
+import type { RunView } from "./types";
 export function repoName(run: RunView) {
   return "url" in run.spec.repo
     ? run.spec.repo.url.replace(/^https:\/\/[^/]+\//, "").replace(/\.git$/, "")
     : "Local repository";
-}
-export function groupRuns(runs: RunView[], now = Date.now()) {
-  const day = new Date(now).toISOString().slice(0, 10);
-  return {
-    active: runs.filter((r) => active(r.state)),
-    today: runs.filter((r) => !active(r.state) && r.createdAt.slice(0, 10) === day),
-    earlier: runs.filter((r) => !active(r.state) && r.createdAt.slice(0, 10) !== day),
-  };
 }
 export function relativeTime(value: string, now = Date.now()) {
   const seconds = Math.max(0, Math.floor((now - Date.parse(value)) / 1000));

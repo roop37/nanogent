@@ -15,8 +15,15 @@ describe("browser settings", () => {
       view: "table",
       lastFilter: "all",
       taskGrouping: "status",
+      sidebarTasks: "active-recent",
       openTasksAsTabs: true,
       reduceMotion: false,
+      theme: "dark",
+      textSize: "default",
+      taskLayout: "split",
+      autoFollow: true,
+      confirmCancel: true,
+      notifyOnFinish: false,
       sidebarWidth: 272,
     });
     expect(settingsSchema.safeParse({ density: "small" }).success).toBe(false);
@@ -41,11 +48,24 @@ describe("browser settings", () => {
   });
 
   it("round trips supported values and ignores extra keys when importing", () => {
-    const preferences = { ...defaults, density: "compact" as const, reduceMotion: true };
+    const preferences = {
+      ...defaults,
+      density: "compact" as const,
+      reduceMotion: true,
+      sidebarTasks: "active" as const,
+      theme: "contrast" as const,
+      textSize: "large" as const,
+      taskLayout: "review" as const,
+      defaultModel: { provider: "openrouter" as const, id: "example/model" },
+      defaultCostUsd: 0.3,
+      autoFollow: false,
+      confirmCancel: false,
+      notifyOnFinish: true,
+    };
     expect(importSettings(exportSettings(preferences))).toEqual(preferences);
     expect(readSettings(exportSettings(preferences))).toEqual(preferences);
     expect(
-      importSettings('{"version":1,"extra":true,"settings":{"view":"timeline","theme":"light"}}'),
+      importSettings('{"version":1,"extra":true,"settings":{"view":"timeline","obsolete":true}}'),
     ).toEqual({ ...defaults, view: "timeline" });
   });
 
@@ -56,6 +76,8 @@ describe("browser settings", () => {
       '{"version":0,"settings":{}}',
       '{"version":1,"settings":{"sidebarWidth":200}}',
       '{"version":1,"settings":{"lastFilter":"unknown"}}',
+      '{"version":1,"settings":{"sidebarTasks":"unknown"}}',
+      '{"version":1,"settings":{"theme":"light"}}',
     ])
       expect(() => importSettings(value)).toThrow();
   });

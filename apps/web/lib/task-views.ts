@@ -1,6 +1,6 @@
 import type { Settings } from "./settings";
 import { active, type RunView } from "./types";
-import { groupRuns, repoName } from "./workspace";
+import { repoName } from "./workspace";
 
 export const statusLabels = {
   queued: "Queued",
@@ -61,19 +61,46 @@ function groupTasks(runs: RunView[], groupFor: (run: RunView) => string) {
   return groups;
 }
 
-export function sidebarGroups(runs: RunView[], grouping: Settings["taskGrouping"], now: number) {
-  if (grouping === "flat") return [{ label: "", runs }];
+const dayMs = 24 * 60 * 60 * 1000;
+
+export function attentionTasks(runs: RunView[], now: number) {
+  return [
+    ...runs.filter((run) => run.state === "awaiting_approval"),
+    ...runs
+      .filter((run) => run.state === "failed" && now - Date.parse(run.updatedAt) < dayMs)
+      .sort(byFinished),
+  ];
+}
+
+function byFinished(a: RunView, b: RunView) {
+  return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+}
+
+export function sidebarGroups(
+  runs: RunView[],
+  grouping: Settings["taskGrouping"],
+  mode: Settings["sidebarTasks"],
+) {
+  const needsYou = runs.filter(
+    (run) => run.state === "awaiting_approval" || (mode !== "active" && run.state === "failed"),
+  );
+  const activeRuns = runs.filter((run) => active(run.state) && run.state !== "awaiting_approval");
+  const finished = runs
+    .filter((run) => !active(run.state) && run.state !== "failed")
+    .sort(byFinished);
+  const recent = mode === "all" ? finished : mode === "active" ? [] : finished.slice(0, 5);
+  const visible = [...needsYou, ...activeRuns, ...recent];
+  if (grouping === "flat") return [{ label: "", runs: visible }];
   if (grouping === "project") {
-    return [...groupTasks(runs, repoName)]
+    return [...groupTasks(visible, repoName)]
       .sort(([a], [b]) => a.localeCompare(b, "en"))
       .map(([label, runs]) => ({ label, runs }));
   }
-  const groups = groupRuns(runs, now);
   return [
-    { label: "Active", runs: groups.active },
-    { label: "Today", runs: groups.today },
-    { label: "Earlier", runs: groups.earlier },
-  ];
+    { label: "Needs you", runs: needsYou },
+    { label: "Active", runs: activeRuns },
+    { label: mode === "all" ? "Finished" : "Recent", runs: recent },
+  ].filter((group) => group.runs.length > 0);
 }
 
 const calendarDate = new Intl.DateTimeFormat("en", {
@@ -110,7 +137,7 @@ export function homeSummary(runs: RunView[]) {
   return (
     [
       running && `${running} ${running === 1 ? "task" : "tasks"} running`,
-      attention && `${attention} ${attention === 1 ? "needs" : "need"} attention`,
+      attention && `${attention} awaiting approval`,
       queued && !running && !attention && `${queued} ${queued === 1 ? "task" : "tasks"} queued`,
     ]
       .filter(Boolean)

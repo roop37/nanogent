@@ -6,9 +6,12 @@ export interface RunView extends RunRecord {
   draftChanged?: boolean;
   createdAt: string;
   updatedAt: string;
+  runningSince?: string;
   cancelRequested: boolean;
   progress: { turns: number; toolCalls: number; costUsd: number };
   diffSnapshot?: string;
+  outcome?: string;
+  diffStat?: { added: number; deleted: number };
 }
 export interface EventPage {
   events: RunEvent[];
@@ -17,6 +20,10 @@ export interface EventPage {
 }
 export const active = (state: string) => ["queued", "running", "awaiting_approval"].includes(state);
 export const money = (cost: number) => `$${cost.toFixed(4)}`;
+export function taskCost(cost: number) {
+  if (cost === 0) return "-";
+  return cost < 0.01 ? "<$0.01" : `$${cost.toFixed(2)}`;
+}
 export function duration(run: RunView, now?: number) {
   if (run.state === "queued") return "-";
   const end = active(run.state) ? (now ?? Date.parse(run.updatedAt)) : Date.parse(run.updatedAt);

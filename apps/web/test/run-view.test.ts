@@ -223,10 +223,18 @@ describe("run metrics", () => {
     expect(commandDuration(10000)).toBe("10s");
   });
 });
-describe("token contrast", () => {
+describe.each(["dark", "contrast"])("%s token contrast", (theme) => {
   const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  const base = css.match(/:root\s*\{([^}]+)\}/)?.[1] ?? "";
+  const overrides =
+    theme === "contrast"
+      ? (css.match(/:root\[data-theme="contrast"\]\s*\{([^}]+)\}/)?.[1] ?? "")
+      : "";
   const tokens = Object.fromEntries(
-    [...css.matchAll(/--([\w-]+): (#[\da-f]{6}(?:[\da-f]{2})?);/g)].map((m) => [m[1], m[2]]),
+    [...(base + overrides).matchAll(/--([\w-]+): (#[\da-f]{6}(?:[\da-f]{2})?);/g)].map((m) => [
+      m[1],
+      m[2],
+    ]),
   ) as Record<string, string>;
   const token = (name: string) => {
     const value = tokens[name];
@@ -239,12 +247,13 @@ describe("token contrast", () => {
     expect(luminance("#000000")).toBe(0);
     expect(() => luminance("invalid")).toThrow();
   });
-  const bases = ["frame", "panel", "background", "raised", "overlay"].map(token);
+  const bases = ["frame", "sidebar", "background", "panel", "raised", "overlay"].map(token);
   const rowSurfaces = bases.flatMap((base) => [
     base,
     composite("#ffffff", base, 0.04),
     composite(token("focus"), base, 0.14),
   ]);
+  rowSurfaces.push(token("pressed"));
   it("keeps body text and error copy readable on all surfaces and row states", () => {
     for (const surface of rowSurfaces)
       expect(contrast(token("foreground"), surface)).toBeGreaterThanOrEqual(4.5);
@@ -266,6 +275,36 @@ describe("token contrast", () => {
         expect(contrast(token(icon), surface)).toBeGreaterThanOrEqual(3);
     for (const base of bases)
       expect(contrast(token("input-border"), base)).toBeGreaterThanOrEqual(3);
+  });
+  it("keeps accent and status text readable against tinted surfaces", () => {
+    const amberRow = composite(token("warning"), token("panel"), 0.11);
+    for (const status of ["running", "success", "error", "warning", "neutral"]) {
+      const color = token(status);
+      for (const base of [...rowSurfaces, amberRow]) {
+        expect(
+          contrast(color, composite(color, base, 0.12)),
+          `${status} on ${base}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    for (const surface of [amberRow, token("pressed")]) {
+      for (const text of ["foreground", "muted", "muted-contrast", "link", "error-copy"]) {
+        expect(contrast(token(text), surface)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    expect(contrast(token("foreground"), token("segment-selected"))).toBeGreaterThanOrEqual(7);
+    expect(contrast(token("muted-contrast"), token("switch-off"))).toBeGreaterThanOrEqual(3);
+    expect(contrast(token("input-border"), token("raised"))).toBeGreaterThanOrEqual(3);
+    expect(contrast(token("accent"), token("raised"))).toBeGreaterThanOrEqual(3);
+    for (const text of ["demo-code-text", "demo-keyword", "demo-string"]) {
+      for (const base of [
+        token("sidebar"),
+        composite(token("error"), token("sidebar"), 0.09),
+        composite(token("success"), token("sidebar"), 0.08),
+      ]) {
+        expect(contrast(token(text), base)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
   it("checks selection, diff backgrounds and primary and danger button text", () => {
     expect(contrast(token("foreground"), token("selection"))).toBeGreaterThanOrEqual(4.5);

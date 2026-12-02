@@ -15,15 +15,33 @@ const version = 1;
 export const densities = ["comfortable", "compact"] as const;
 export const views = ["table", "board", "timeline"] as const;
 export const filters = ["all", "active", "attention", "done", "failed"] as const;
+export const sidebarTaskModes = ["active-recent", "active", "all"] as const;
 export const groupings = ["status", "project", "flat"] as const;
+export const taskLayouts = ["split", "review", "focus"] as const;
+export const themes = ["dark", "contrast"] as const;
+export const textSizes = ["default", "large"] as const;
 
 export const settingsSchema = z.object({
   density: z.enum(densities).default("comfortable"),
   view: z.enum(views).default("table"),
   lastFilter: z.enum(filters).default("all"),
   taskGrouping: z.enum(groupings).default("status"),
+  sidebarTasks: z.enum(sidebarTaskModes).default("active-recent"),
   openTasksAsTabs: z.boolean().default(true),
   reduceMotion: z.boolean().default(false),
+  theme: z.enum(themes).default("dark"),
+  textSize: z.enum(textSizes).default("default"),
+  taskLayout: z.enum(taskLayouts).default("split"),
+  autoFollow: z.boolean().default(true),
+  confirmCancel: z.boolean().default(true),
+  notifyOnFinish: z.boolean().default(false),
+  defaultModel: z
+    .object({
+      provider: z.enum(["anthropic", "openai", "openrouter"]),
+      id: z.string().min(1).max(200),
+    })
+    .optional(),
+  defaultCostUsd: z.number().positive().optional(),
   sidebarWidth: z.number().int().min(240).max(320).default(272),
 });
 export type Settings = z.infer<typeof settingsSchema>;
@@ -63,9 +81,10 @@ export function importSettings(json: string): Settings {
 
 const SettingsContext = createContext<{
   settings: Settings;
+  ready: boolean;
   update: (patch: Partial<Settings>) => void;
   replace: (settings: Settings) => void;
-}>({ settings: defaults, update: () => {}, replace: () => {} });
+}>({ settings: defaults, ready: false, update: () => {}, replace: () => {} });
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState(defaults);
@@ -82,6 +101,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const html = document.documentElement;
     html.dataset.density = settings.density;
     html.dataset.reduceMotion = String(settings.reduceMotion);
+    html.dataset.theme = settings.theme;
+    html.dataset.textSize = settings.textSize;
     if (ready) {
       try {
         localStorage.setItem(STORAGE_KEY, exportSettings(settings));
@@ -95,6 +116,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     {
       value: {
         settings,
+        ready,
         update: (patch) => setSettings((current) => ({ ...current, ...patch })),
         replace: setSettings,
       },
@@ -108,3 +130,10 @@ export const useSettings = () => useContext(SettingsContext);
 export const densityLabels = { comfortable: "Comfortable", compact: "Compact" } as const;
 export const viewLabels = { table: "Table", board: "Board", timeline: "Timeline" } as const;
 export const groupingLabels = { status: "By status", project: "By project", flat: "Flat" } as const;
+export const taskLayoutLabels = { split: "Split", review: "Review", focus: "Focus" } as const;
+
+export const sidebarTaskLabels = {
+  "active-recent": "Active and recent",
+  active: "Active only",
+  all: "All",
+} as const;

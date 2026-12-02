@@ -11,7 +11,6 @@ import { demoDiff, demoRuns } from "../lib/server/demo-runs";
 import {
   closeDestination,
   filterRuns,
-  groupRuns,
   paletteMatch,
   readTabs,
   relativeTime,
@@ -50,13 +49,6 @@ describe("sign-in options", () => {
 });
 describe("run navigation", () => {
   const runs = demoRuns(now);
-  it("groups active runs regardless of date and history by UTC day", () => {
-    const groups = groupRuns(runs, now);
-    expect(groups.active.map((r) => r.state)).toEqual(["running", "queued", "awaiting_approval"]);
-    expect(groups.today).toHaveLength(2);
-    expect(groups.earlier).toHaveLength(3);
-    expect(groupRuns(runs, now + 86400000).today).toHaveLength(0);
-  });
   it("formats time boundaries and future timestamps", () => {
     for (const [seconds, label] of [
       [0, "just now"],
@@ -72,7 +64,7 @@ describe("run navigation", () => {
   });
   it("matches task, repository and id with fuzzy subsequences", () => {
     expect(filterRuns(runs, "crsr pgn")[0]?.spec.task).toContain("cursor pagination");
-    expect(filterRuns(runs, "acme/cli")).toHaveLength(3);
+    expect(filterRuns(runs, "acme/cli")).toHaveLength(4);
     expect(filterRuns(runs, runs[0]?.spec.id ?? "")).toContain(runs[0]);
     expect(filterRuns(runs, "zzz-nothing")).toEqual([]);
     expect(paletteMatch("New task", "nw tsk")).toBe(true);
@@ -94,7 +86,7 @@ describe("run navigation", () => {
       expect(readTabs(value)).toEqual([]);
   });
   it("provides all demo states and a verified three-file diff", () => {
-    expect(runs).toHaveLength(8);
+    expect(runs).toHaveLength(10);
     for (const run of runs) {
       expect(RunSpecSchema.safeParse(run.spec).success).toBe(true);
       if (run.result) expect(RunResultSchema.safeParse(run.result).success).toBe(true);

@@ -1,4 +1,5 @@
 "use client";
+import type { ModelProvider } from "@nanogent/core";
 import {
   ChevronDown,
   Columns3,
@@ -32,18 +33,19 @@ import {
 import { visiblePolling } from "@/lib/polling";
 import type { Project } from "@/lib/projects";
 import { useSettings, viewLabels, views } from "@/lib/settings";
+import { attentionTasks } from "@/lib/task-views";
 import { costLevel } from "@/lib/timeline";
-import { active, modelName, money, type RunView } from "@/lib/types";
+import { active, modelName, type RunView } from "@/lib/types";
 import {
   closeDestination,
   type EditorTab,
   filterRuns,
-  paletteMatch,
   readTabs,
   tabHref,
   tabReducer,
 } from "@/lib/workspace";
 import { Brand } from "./brand";
+import type { PaletteCommand } from "./palette";
 import { StatusDot } from "./status";
 import { TaskNavigation, WorkspaceNavigation } from "./task-navigation";
 import { Button } from "./ui/button";
@@ -52,7 +54,8 @@ import { Dialog, Kbd, Popover, Select, Toast } from "./ui/primitives";
 const Palette = dynamic(() => import("./palette").then((m) => m.Palette));
 
 type Allowance = { activeCount: number; charged: number };
-type Config = { dailyCap: number; maxCost: number; defaultModel: string };
+type Model = { provider: ModelProvider; id: string };
+type Config = { dailyCap: number; maxCost: number; defaultModel: string; catalog: Model[] };
 const RunsContext = createContext<{
   runs: RunView[];
   clock: number;
@@ -61,6 +64,7 @@ const RunsContext = createContext<{
   online: boolean;
   openEditor: (tab: EditorTab) => void;
   maxCost: number;
+  models: Model[];
 }>({
   runs: [],
   clock: 0,
@@ -69,6 +73,7 @@ const RunsContext = createContext<{
   online: true,
   openEditor: () => {},
   maxCost: 0.1,
+  models: [],
 });
 export const useRuns = () => useContext(RunsContext);
 export function Shell({
@@ -105,6 +110,7 @@ export function Shell({
   const { settings, update } = useSettings();
   const width = settings.sidebarWidth;
   const [palette, setPalette] = useState(false);
+  const [modifier, setModifier] = useState("Ctrl");
   const [query, setQuery] = useState("");
   const [tabs, setTabs] = useState<EditorTab[]>([]);
   const [hydrated, setHydrated] = useState(false);
@@ -114,6 +120,29 @@ export function Shell({
   const dismiss = useCallback(() => setMessage(""), []);
   const runsRef = useRef(runs);
   runsRef.current = runs;
+  const priorRuns = useRef(initial);
+  useEffect(() => {
+    const previous = priorRuns.current;
+    priorRuns.current = runs;
+    if (!settings.notifyOnFinish || previous === runs) return;
+    const activeIds = new Set(
+      previous.filter(({ state }) => active(state)).map(({ spec }) => spec.id),
+    );
+    const finished = runs.filter(({ spec, state }) => activeIds.has(spec.id) && !active(state));
+    if (!finished.length) return;
+    if (finished.length > 1) {
+      setMessage(`${finished.length} tasks finished.`);
+      return;
+    }
+    const state = finished[0]?.state;
+    setMessage(
+      state === "failed"
+        ? "A task failed."
+        : state === "canceled"
+          ? "A task was canceled."
+          : "A task finished.",
+    );
+  }, [runs, settings.notifyOnFinish]);
   const current = runs.find((r) => pathname === `/runs/${r.spec.id}`);
   const [, currentProjectId, currentSessionId] =
     /^\/projects\/([^/]+)(?:\/sessions\/([^/]+))?$/.exec(pathname) ?? [];
@@ -152,6 +181,9 @@ export function Shell({
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
     };
+  }, []);
+  useEffect(() => {
+    if (navigator.platform.startsWith("Mac") && navigator.maxTouchPoints <= 1) setModifier("⌘");
   }, []);
   useEffect(() => {
     const mobile = window.matchMedia("(max-width: 899px)");
@@ -238,6 +270,9 @@ export function Shell({
           !!event.target.closest("input, textarea, select, [role=combobox]"));
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
+        setQuery("");
+        setDrawer(false);
+        setAccountOpen(false);
         setPalette((p) => !p);
       } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
         event.preventDefault();
@@ -279,13 +314,19 @@ export function Shell({
     setTabs((prior) => tabReducer(prior, { type: "close", href: tab.href }));
     if (pathname === tab.href) router.push(closeDestination(tabs, tab.href));
   }
-  const commands = [
-    { label: "New task", hint: "N", icon: Plus, action: () => navigate(newRunHref) },
-    { label: "Go to Home", hint: "", icon: House, action: () => navigate("/") },
-    { label: "Open Settings", hint: "", icon: Settings, action: () => navigate("/settings") },
+  const commands: PaletteCommand[] = [
+    {
+      id: "new-task",
+      label: "New task",
+      keys: ["N"],
+      icon: Plus,
+      action: () => navigate(newRunHref),
+    },
+    { id: "home", label: "Go to Home", icon: House, action: () => navigate("/") },
+    { id: "settings", label: "Open Settings", icon: Settings, action: () => navigate("/settings") },
     ...views.map((view, index) => ({
+      id: `view-${view}`,
       label: `Switch view to ${viewLabels[view]}`,
-      hint: "",
       icon: [Table2, Columns3, List][index] ?? List,
       action: () => {
         update({ view });
@@ -293,8 +334,8 @@ export function Shell({
       },
     })),
     {
+      id: "density",
       label: "Toggle density",
-      hint: "",
       icon: Gauge,
       action: () => {
         update({ density: settings.density === "compact" ? "comfortable" : "compact" });
@@ -302,8 +343,9 @@ export function Shell({
       },
     },
     {
+      id: "sidebar",
       label: "Toggle sidebar",
-      hint: "⌘ / Ctrl B",
+      keys: [modifier, "B"],
       icon: PanelLeft,
       action: () => {
         toggleSidebar();
@@ -311,10 +353,18 @@ export function Shell({
       },
     },
     ...(current && active(current.state) && !current.cancelRequested
-      ? [{ label: "Cancel current task", hint: "", icon: Square, action: cancel }]
+      ? [
+          {
+            id: "cancel-task",
+            label: "Cancel current task",
+            keys: [modifier, "."],
+            icon: Square,
+            action: cancel,
+          },
+        ]
       : []),
-    { label: "Sign out", hint: "", icon: LogOut, action: signOut },
-  ].filter((c) => paletteMatch(c.label, query));
+    { id: "sign-out", label: "Sign out", icon: LogOut, action: signOut },
+  ];
   const matches = filterRuns(runs, query);
   const title = home
     ? "Home"
@@ -336,6 +386,49 @@ export function Shell({
     .toUpperCase();
   const budget = costLevel(allowance?.charged ?? 0, config.dailyCap);
 
+  const attentionCount = attentionTasks(runs, clock).length;
+
+  function budgetPopover(mobile = false) {
+    return (
+      <Popover
+        label="Daily budget"
+        side={mobile ? "bottom" : "top"}
+        align="end"
+        trigger={
+          <button
+            type="button"
+            aria-label={
+              allowance
+                ? `Daily budget, $${allowance.charged.toFixed(2)} of $${config.dailyCap.toFixed(2)}`
+                : "Daily budget unavailable"
+            }
+            className="status-budget"
+          >
+            {allowance && !mobile && (
+              <span className={`cost-track ${budget.tone}`} aria-hidden>
+                <span style={{ width: `${budget.percent}%` }} />
+              </span>
+            )}
+            {allowance
+              ? `$${allowance.charged.toFixed(2)} of $${config.dailyCap.toFixed(2)}`
+              : "Budget unavailable"}
+          </button>
+        }
+      >
+        <p className="mb-2 font-semibold">Daily budget</p>
+        <p className="text-xs text-muted-foreground">
+          Spent and reserved {allowance ? `$${allowance.charged.toFixed(2)}` : "-"}
+          <br />
+          Daily limit {`$${config.dailyCap.toFixed(2)}`}
+          <br />
+          Per task {`$${config.maxCost.toFixed(2)}`}
+          <br />
+          Up to 3 active tasks. Resets at midnight UTC.
+        </p>
+      </Popover>
+    );
+  }
+
   function sidebar(mobile = false) {
     return (
       <>
@@ -347,7 +440,7 @@ export function Shell({
             <button
               type="button"
               aria-label="Collapse sidebar"
-              title="Collapse sidebar (⌘ / Ctrl B)"
+              title={`Collapse sidebar (${modifier} B)`}
               className="quiet-icon"
               onClick={() => setCollapsed(true)}
             >
@@ -376,13 +469,20 @@ export function Shell({
             </Link>
           </Button>
         </div>
-        <WorkspaceNavigation pathname={pathname} projects={projects} close={closeDrawer} />
+        <WorkspaceNavigation
+          pathname={pathname}
+          projects={projects}
+          attentionCount={attentionCount}
+          close={closeDrawer}
+        />
         <TaskNavigation
           runs={runs}
           clock={clock}
           pathname={pathname}
           close={closeDrawer}
           find={openPalette}
+          findKeys={[modifier, "K"]}
+          newTaskHref={newRunHref}
         />
         <div className="sidebar-account">
           {!connected && (
@@ -430,9 +530,18 @@ export function Shell({
   }
   return (
     <RunsContext.Provider
-      value={{ runs, clock, allowance, connected, online, openEditor, maxCost: config.maxCost }}
+      value={{
+        runs,
+        clock,
+        allowance,
+        connected,
+        online,
+        openEditor,
+        maxCost: config.maxCost,
+        models: config.catalog,
+      }}
     >
-      <div className="workspace">
+      <div className="workspace" data-ready={hydrated}>
         <header className="mobile-topbar">
           <button
             type="button"
@@ -442,18 +551,8 @@ export function Shell({
           >
             <Menu size={20} />
           </button>
-          <span className="mobile-title">{title}</span>
-          {!creating && (
-            <Button
-              asChild
-              size="sm"
-              variant={home && !runs.length && connected ? "ghost" : "primary"}
-            >
-              <Link href={newRunHref}>
-                <Plus /> New task
-              </Link>
-            </Button>
-          )}
+          <span className="mobile-title">{detail ? "Task" : title}</span>
+          {budgetPopover(true)}
         </header>
         <div className="workspace-body">
           {!collapsed && (
@@ -548,7 +647,7 @@ export function Shell({
                     })}
                   </nav>
                 )}
-                {settings.openTasksAsTabs && tabs.length > 0 && (
+                {settings.openTasksAsTabs && tabs.length > (detail ? 1 : 0) && (
                   <nav className="mobile-editors" aria-label="Open editors">
                     <Select
                       aria-label="Switch editor tab"
@@ -586,53 +685,23 @@ export function Shell({
           </div>
         </div>
         <footer className="status-bar">
-          <span className="connection-status">
-            <span
-              className="connection-dot"
-              data-connected={connected}
-              role="img"
-              aria-label={connected ? "Connected" : online ? "Reconnecting" : "Offline"}
-            />
-            <span className="truncate">{user.name}</span>
-          </span>
-          <Popover
-            label="Daily budget"
-            trigger={
-              <button
-                type="button"
-                aria-label={
-                  allowance
-                    ? `Daily budget, $${allowance.charged.toFixed(2)} of $${config.dailyCap.toFixed(2)}`
-                    : "Daily budget unavailable"
-                }
-                className="status-budget"
-              >
-                {allowance && (
-                  <span className={`cost-track ${budget.tone}`} aria-hidden>
-                    <span style={{ width: `${budget.percent}%` }} />
-                  </span>
-                )}
-                {allowance
-                  ? `$${allowance.charged.toFixed(2)} of $${config.dailyCap.toFixed(2)}`
-                  : "Budget unavailable"}
-              </button>
-            }
-          >
-            <p className="mb-2 font-semibold">Daily budget</p>
-            <p className="text-xs text-muted-foreground">
-              Spent and reserved {allowance ? money(allowance.charged) : "-"}
-              <br />
-              Daily limit {money(config.dailyCap)}
-              <br />
-              Per task {money(config.maxCost)}
-              <br />
-              Up to 3 active tasks. Resets at midnight UTC.
-            </p>
-          </Popover>
+          {budgetPopover()}
+
           <span title={`Default model: ${config.defaultModel}`} className="status-model">
             {modelName(config.defaultModel)}
           </span>
         </footer>
+        <nav className="mobile-tabbar" aria-label="Mobile navigation">
+          <Link href="/" aria-current={home ? "page" : undefined}>
+            <House size={18} aria-hidden /> Home
+          </Link>
+          <Link href={newRunHref} aria-current={creating ? "page" : undefined}>
+            <Plus size={18} aria-hidden /> New task
+          </Link>
+          <Link href="/settings" aria-current={pathname === "/settings" ? "page" : undefined}>
+            <Settings size={18} aria-hidden /> Settings
+          </Link>
+        </nav>
       </div>
       <Dialog
         open={drawer}
@@ -655,6 +724,8 @@ export function Shell({
           commands={commands}
           matches={matches}
           navigate={navigate}
+          clock={clock}
+          userId={user.id}
         />
       )}
       <Toast message={message} dismiss={dismiss} />
