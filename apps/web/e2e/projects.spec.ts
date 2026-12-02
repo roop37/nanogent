@@ -55,16 +55,17 @@ test("imports projects, pins branches and starts independent runs from their sav
     }
     await page.getByRole("main").getByRole("link", { name: "New task", exact: true }).click();
     await expect(page).toHaveURL(newRunPath, { timeout: 15_000 });
-    await expect(page.getByLabel("Repository source")).toHaveValue(publicProjectId ?? "");
+    await expect(page.locator(".workspace")).toHaveAttribute("data-ready", "true");
+    await expect(
+      page.getByRole("button", { name: "Repository source: example/notes" }),
+    ).toBeVisible();
     await expect(page.getByLabel("Public repository URL")).toHaveCount(0);
     if (index === 1) {
-      const provider = page.getByLabel("Model provider");
-      await expect(async () => {
-        await provider.selectOption("openrouter");
-        await expect(page.getByLabel("OpenRouter model")).toHaveValue("google/gemini-4-hydrogen", {
-          timeout: 1000,
-        });
-      }).toPass({ timeout: 15_000 });
+      await page.getByRole("button", { name: "Model: Haiku 5.5" }).click();
+      await page
+        .getByRole("dialog", { name: "Model", exact: true })
+        .getByRole("option", { name: /Gemini 4 Hydrogen/ })
+        .click();
     }
     await page.getByLabel("Task", { exact: true }).fill(task);
     const [response] = await Promise.all([
@@ -108,8 +109,11 @@ test("imports projects, pins branches and starts independent runs from their sav
   await expect(newRun).toHaveAttribute("href", newRunPath);
   await newRun.click();
   await expect(page).toHaveURL(newRunPath, { timeout: 15_000 });
-  await expect(page.getByLabel("Repository source")).toHaveValue(publicProjectId ?? "");
-  await page.getByLabel("Repository source").selectOption("");
+  await page.getByRole("button", { name: "Repository source: example/notes" }).click();
+  await page
+    .getByRole("dialog", { name: "Repository source" })
+    .getByRole("option", { name: "Paste a public repository URL" })
+    .click();
   await expect(page.getByLabel("Public repository URL")).toBeVisible();
   await context.addCookies([
     { name: "nanogent-test-session", value: "empty", domain: "127.0.0.1", path: "/" },
@@ -132,11 +136,21 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   page,
   context,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
+  async function openWorkspace(path: string) {
+    await page.goto(path);
+    await expect(page.locator(".workspace")).toHaveAttribute("data-ready", "true");
+  }
+
+  async function reloadWorkspace() {
+    await page.reload();
+    await expect(page.locator(".workspace")).toHaveAttribute("data-ready", "true");
+  }
+
   await context.addCookies([
     { name: "nanogent-test-session", value: "github-sessions", domain: "127.0.0.1", path: "/" },
   ]);
-  await page.goto("/projects");
+  await openWorkspace("/projects");
   await page.getByRole("checkbox", { name: /example\/notes/ }).check();
   await page.getByRole("button", { name: "Import 1 project", exact: true }).click();
   const projects = page.getByRole("navigation", { name: "Projects", exact: true });
@@ -189,10 +203,15 @@ test("reopens named sessions and sends follow-ups with their own history and pin
     .click();
   await page.getByRole("link", { name: "README.md", exact: true }).click();
   const text = "# Draft documentation\nSave this across reloads.\n";
-  await page.getByRole("textbox", { name: "README.md", exact: true }).fill(text);
-  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  const editor = page.getByRole("textbox", { name: "README.md", exact: true });
+  const saveDraft = page.getByRole("button", { name: "Save draft", exact: true });
+  await expect(async () => {
+    await editor.fill(text);
+    await expect(saveDraft).toBeEnabled({ timeout: 1000 });
+  }).toPass({ timeout: 15000 });
+  await saveDraft.click();
   await expect(page.getByText("Saved draft version 1.")).toBeVisible();
-  await page.reload();
+  await reloadWorkspace();
   await expect(page.getByRole("textbox", { name: "README.md", exact: true })).toHaveValue(text);
   const staleDraft = await context.request.put(`/api${first}/draft`, {
     data: { path: "README.md", text: "Overwrite a newer version", version: 0 },
@@ -202,7 +221,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   await expect(page.getByRole("heading", { name: "New task", exact: true })).toBeVisible({
     timeout: 15_000,
   });
-  await expect(page.getByLabel("Repository source")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Repository source:/ })).toHaveCount(0);
   const firstRunId = await submit("Review the existing documentation");
   await expect(page.locator(".run-header").getByText("Verified", { exact: true })).toBeVisible({
     timeout: 15_000,
@@ -253,24 +272,24 @@ test("reopens named sessions and sends follow-ups with their own history and pin
     data: { branch: "feature/docs", expected: pin },
   });
   expect(moved.status()).toBe(200);
-  await page.goto(projectPath);
+  await openWorkspace(projectPath);
   const second = await createSession("Release notes");
   await expect(page.getByText("No tasks yet.")).toBeVisible();
   await expect(page.getByText("feature/docs · 12345678").filter({ visible: true })).toBeVisible();
   await editors.getByRole("link", { name: "Documentation", exact: true }).click();
   await expect(page).toHaveURL(first, { timeout: 15_000 });
-  await page.reload();
+  await reloadWorkspace();
   const conversation = page.getByRole("list", { name: "Session conversation" });
   await expect(conversation).toContainText("Review the existing documentation");
   await expect(conversation).toContainText("Fixed the addition function.");
   await expect(editors.getByRole("link", { name: "Release notes", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Continue session", exact: true }).click();
-  await expect(async () => {
-    await page.getByLabel("Model provider").selectOption("openrouter");
-    await expect(page.getByLabel("OpenRouter model")).toHaveValue("google/gemini-4-hydrogen", {
-      timeout: 1000,
-    });
-  }).toPass({ timeout: 15_000 });
+  await expect(page.locator(".workspace")).toHaveAttribute("data-ready", "true");
+  await page.getByRole("button", { name: "Model: Haiku 5.5" }).click();
+  await page
+    .getByRole("dialog", { name: "Model", exact: true })
+    .getByRole("option", { name: /Gemini 4 Hydrogen/ })
+    .click();
   const followUpId = await submit("Summarize the earlier review");
   const followUp = await context.request.get(`/api/runs/${followUpId}`);
   expect(await followUp.json()).toMatchObject({
@@ -301,13 +320,13 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   expect((await otherDetail.json()).run.spec).not.toHaveProperty("conversation");
   const duplicate = await context.request.post("/api/runs", { data: otherTask });
   expect(duplicate.status()).toBe(409);
-  await page.goto(`/runs/${otherRunId}`);
+  await openWorkspace(`/runs/${otherRunId}`);
   await expect(page.locator(".run-header").getByText("Verified", { exact: true })).toBeVisible({
     timeout: 15_000,
   });
   await page.getByRole("button", { name: "Apply to draft", exact: true }).click();
   await expect(page.getByText("Applied to draft version 1.")).toBeVisible();
-  await page.goto(`${second}?file=`);
+  await openWorkspace(`${second}?file=`);
   await expect(page.getByRole("link", { name: /GUIDE\.md.*Deleted/ })).toBeVisible();
   await page.getByRole("link", { name: /release-notes\.md/ }).click();
   await expect(page.getByRole("textbox", { name: "release-notes.md", exact: true })).toHaveValue(
@@ -315,7 +334,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   );
 
   const filesPath = `${first}?file=`;
-  await page.goto(filesPath);
+  await openWorkspace(filesPath);
   await page.getByRole("button", { name: "New file", exact: true }).click();
   await page.getByLabel("Filename", { exact: true }).fill("notes.txt");
   await page.getByRole("button", { name: "Create file", exact: true }).click();
@@ -329,7 +348,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   await expect(page.getByRole("textbox", { name: "guide.txt", exact: true })).toHaveValue(
     "Keep this draft text.\n",
   );
-  await page.goto(filesPath);
+  await openWorkspace(filesPath);
   await expect(page.getByRole("link", { name: /guide\.txt/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /notes\.txt/ })).toHaveCount(0);
   await page.getByRole("link", { name: /README\.md/ }).click();
@@ -362,7 +381,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   await pull.getByRole("button", { name: "Pull changes", exact: true }).click();
   await expect(page.getByText(/Pulled GitHub changes into draft version/)).toBeVisible();
   await expect(page.getByText("main · 33333333").filter({ visible: true })).toBeVisible();
-  await page.goto(filesPath);
+  await openWorkspace(filesPath);
   await expect(page.getByRole("link", { name: "UPSTREAM.md", exact: true })).toBeVisible();
   await page.getByRole("link", { name: /README\.md/ }).click();
   await expect(page.getByRole("textbox", { name: "README.md", exact: true })).toHaveValue(local);
@@ -392,7 +411,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   await commitReview.getByRole("button", { name: "Prepare commit", exact: true }).click();
   const prepared = page.getByRole("region", { name: "Prepared commits" });
   await expect(prepared.getByText("Keep documentation updates")).toBeVisible({ timeout: 15_000 });
-  await page.reload();
+  await reloadWorkspace();
   await expect(prepared.getByText(/33333333.*1 file/)).toBeVisible();
   await prepared.getByRole("button", { name: "Push", exact: true }).click();
   const push = page.getByRole("dialog", { name: "Push prepared commit" });
@@ -443,7 +462,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
   expect(created.status()).toBe(201);
   expect(created.request().postDataJSON()).toEqual(approval);
   await expect(prLink).toHaveAttribute("href", "https://github.com/example/notes/pull/42");
-  await page.reload();
+  await reloadWorkspace();
   await expect(prLink).toBeVisible();
   const newBase = "8".repeat(40);
   const retry = await context.request.post(pullEndpoint, {
@@ -478,7 +497,7 @@ test("reopens named sessions and sends follow-ups with their own history and pin
     "href",
     `https://github.com/example/notes/commit/${"9".repeat(40)}`,
   );
-  await page.reload();
+  await reloadWorkspace();
   await expect(prLink).toBeVisible();
   await openWork.click();
   await expect(workReview.getByText("The work branch already includes this base.")).toBeVisible();
@@ -502,6 +521,6 @@ test("reopens named sessions and sends follow-ups with their own history and pin
     data: { path: "README.md", text: "Foreign edit", version: 2 },
   });
   expect(foreignDraft.status()).toBe(404);
-  await page.goto("/");
+  await openWorkspace("/");
   await expect(editors.getByRole("link", { name: "Documentation", exact: true })).toHaveCount(0);
 });

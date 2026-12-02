@@ -47,9 +47,14 @@ test("signed-in submission streams events, survives reload, and shows a verified
     }
   });
   await page.goto("/runs/new");
+  await expect(page.locator(".workspace")).toHaveAttribute("data-ready", "true");
   await page.getByLabel("Public repository URL").fill("https://github.com/example/calc");
   await page.getByLabel("Task", { exact: true }).fill("Fix the addition function");
-  await page.getByLabel("Anthropic model").selectOption("claude-sonnet-5-5");
+  await page.getByRole("button", { name: "Model: Haiku 5.5" }).click();
+  await page
+    .getByRole("dialog", { name: "Model", exact: true })
+    .getByRole("option", { name: /Sonnet 5.5/ })
+    .click();
   await page.locator("summary:visible").filter({ hasText: "Advanced" }).click();
   await page.getByLabel("Verify command").fill("npm test");
   const submission = page.waitForResponse(
@@ -84,6 +89,7 @@ test("signed-in submission streams events, survives reload, and shows a verified
   await expect(activity.getByText("Turn 1", { exact: true })).toBeVisible();
   await expect(activity.getByText("str_replace calc.js", { exact: true })).toBeVisible();
   await expect(activity.getByText("Updated calc.js", { exact: false })).toBeVisible();
+  await page.getByRole("tab", { name: "Check passed" }).click();
   await expect(page.getByRole("region", { name: "Verification details" })).toContainText(
     "1 test passed",
   );
@@ -106,7 +112,11 @@ test("signed-in submission streams events, survives reload, and shows a verified
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("tab", { name: "Activity", exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "Changes", exact: true }).click();
+  await page.getByRole("button", { name: "Review changes" }).click();
+  await expect(page.getByRole("tab", { name: "Changes", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await expect(diff).toBeVisible();
   await expect(diff.getByRole("button", { name: "Split", exact: true })).toBeDisabled();
   await page.getByRole("tab", { name: "Verify", exact: true }).click();
@@ -116,7 +126,10 @@ test("signed-in submission streams events, survives reload, and shows a verified
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole("link", { name: "example/calc", exact: true }).click();
   await expect(
-    page.getByRole("table").getByRole("link", { name: "Fix the addition function" }).first(),
+    page
+      .getByRole("list", { name: "Tasks" })
+      .getByRole("link", { name: /Fix the addition function/ })
+      .first(),
   ).toBeVisible();
 });
 
@@ -212,11 +225,15 @@ test("a running snapshot stays available across resize, reload and offline recov
   await context.setOffline(true);
   const notice = page.getByRole("main").getByRole("alert");
   await expect(notice).toContainText("You are offline.");
-  await expect(page.getByRole("img", { name: "Offline" })).toBeVisible();
+  const sidebarConnection = page
+    .getByRole("complementary")
+    .getByRole("status")
+    .filter({ hasText: "You are offline." });
+  await expect(sidebarConnection).toBeVisible();
   await expect(diff).toContainText("withCredentials: true");
   await context.setOffline(false);
   await expect(notice).toHaveCount(0);
-  await expect(page.getByRole("img", { name: "Connected" })).toBeVisible();
+  await expect(sidebarConnection).toHaveCount(0);
 });
 
 test("large patches, file navigation, events and panel controls", async ({ page, context }) => {
@@ -231,6 +248,17 @@ test("large patches, file navigation, events and panel controls", async ({ page,
   });
   await page.goto(verifiedRunPath);
   const diff = page.getByRole("region", { name: "Diff", exact: true });
+  const activity = page.getByRole("region", { name: "Activity", exact: true });
+  const layout = page.getByRole("group", { name: "Task layout" });
+  await expect(layout.getByRole("radio", { name: "Split", exact: true })).toBeChecked();
+  await expect(activity).toBeVisible();
+  await expect(diff).toBeVisible();
+  await layout.getByRole("radio", { name: "Focus", exact: true }).check();
+  await expect(activity).toBeVisible();
+  await expect(diff).toBeHidden();
+  await page.getByRole("button", { name: "Review changes" }).click();
+  await expect(layout.getByRole("radio", { name: "Review", exact: true })).toBeChecked();
+  await expect(activity).toBeHidden();
   await expect(diff.getByRole("button", { name: "Show rest (105 more lines)" })).toBeVisible();
   await diff.getByRole("button", { name: "Show rest (105 more lines)" }).click();
   await expect(diff.locator(".diff-line")).toHaveCount(2105);
