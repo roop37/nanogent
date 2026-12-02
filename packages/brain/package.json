@@ -19,6 +19,6 @@
     "@nanogent/core": "workspace:*",
     "@nanogent/config": "workspace:*",
     "@anthropic-ai/sdk": "1.14.0",
-    "zod": "4.3.6"
+    "zod": "4.6.7"
   }
 }
