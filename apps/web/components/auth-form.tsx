@@ -1,4 +1,5 @@
 "use client";
+import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
@@ -30,6 +31,7 @@ export function AuthForm({
 }) {
   const destination = nextPath(next);
   const [social, setSocial] = useState<AuthProvider>();
+  const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(initialError ? socialError(initialError, errorProvider) : "");
   const [notice, setNotice] = useState("");
@@ -40,13 +42,20 @@ export function AuthForm({
           <Brand />
         </Link>
         <div className="auth-form">
-          <h1>{signUp ? "Create an account" : "Sign in"}</h1>
-          <div className="mb-6 space-y-3">
+          <header className="auth-heading">
+            <h1>{signUp ? "Create an account" : "Sign in"}</h1>
+            <p>
+              {signUp
+                ? "Run your first task and review the change."
+                : "Open your tasks and review their changes."}
+            </p>
+          </header>
+          <div className="auth-providers">
             {providers.map((provider) => (
               <Button
                 key={provider}
                 variant="outline"
-                className="h-10 w-full"
+                className="h-11 w-full"
                 disabled={pending || !!social}
                 onClick={async () => {
                   setSocial(provider);
@@ -75,14 +84,14 @@ export function AuthForm({
             ))}
           </div>
           {providers.length > 0 && (
-            <div className="mb-6 flex items-center gap-3 text-xs text-muted-foreground">
+            <div className="auth-divider">
               <span className="h-px flex-1 bg-border" />
               or
               <span className="h-px flex-1 bg-border" />
             </div>
           )}
           <form
-            className="space-y-5"
+            className="auth-fields"
             onSubmit={async (event) => {
               event.preventDefault();
               if (pending || social) return;
@@ -135,15 +144,25 @@ export function AuthForm({
               <label className="mb-2 block text-sm font-medium" htmlFor="password">
                 Password
               </label>
-              <Input
-                id="password"
-                name="password"
-                type="password"
-                autoComplete={signUp ? "new-password" : "current-password"}
-                minLength={8}
-                maxLength={128}
-                required
-              />
+              <div className="password-field">
+                <Input
+                  id="password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete={signUp ? "new-password" : "current-password"}
+                  minLength={8}
+                  maxLength={128}
+                  required
+                />
+                <button
+                  type="button"
+                  className="quiet-icon"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword(!showPassword)}
+                >
+                  {showPassword ? <EyeOff size={17} aria-hidden /> : <Eye size={17} aria-hidden />}
+                </button>
+              </div>
             </div>
             {error && (
               <p role="alert" className="text-sm text-destructive">
@@ -151,7 +170,7 @@ export function AuthForm({
               </p>
             )}
             {notice && <output className="block text-sm text-link">{notice}</output>}
-            <Button type="submit" className="h-10 w-full" disabled={pending || !!social}>
+            <Button type="submit" className="h-11 w-full" disabled={pending || !!social}>
               {pending ? "Please wait…" : signUp ? "Create account" : "Sign in"}
             </Button>
           </form>
@@ -165,9 +184,6 @@ export function AuthForm({
             </Link>
           </p>
         </div>
-        <p className="auth-footer text-xs text-muted-foreground">
-          Start a task and review the change.
-        </p>
       </section>
       <TerminalDemo />
     </main>
