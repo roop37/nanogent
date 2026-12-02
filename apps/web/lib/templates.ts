@@ -1,7 +1,9 @@
 import { z } from "zod";
 
+export const savedTemplateIdSchema = z.templateLiteral(["saved-", z.uuid()]);
+
 export const templateSchema = z.object({
-  id: z.string().regex(/^[a-z]+(?:-[a-z]+)*$/),
+  id: z.union([z.string().regex(/^[a-z]+(?:-[a-z]+)*$/), savedTemplateIdSchema]),
   title: z.string().min(1).max(80),
   description: z.string().min(1).max(160),
   prompt: z.string().min(1).max(12000),
@@ -20,6 +22,7 @@ export const templates: TaskTemplate[] = [
     description: "Find the cause and make the smallest fix.",
     prompt:
       "Find a reproducible failure in the existing test suite and fix its cause with the smallest focused patch. Preserve existing assertions unless they contradict documented behavior. Run the affected tests before and after the change. Report the cause, what changed, and the verification results. If you cannot reproduce a failure, report what you checked without changing files.",
+    verifyCommand: "npm test",
     maxCostUsd: 0.1,
     tags: ["Tests", "Fix"],
   },
@@ -29,6 +32,7 @@ export const templates: TaskTemplate[] = [
     description: "Cover important behavior and edge cases.",
     prompt:
       "Use the module named in my task, or choose one small module with untested behavior. Follow the repository's existing test conventions. Cover the main behavior and one meaningful edge case without changing the public API. Run the focused tests and report the module, scenarios, and results.",
+    verifyCommand: "npm test",
     maxCostUsd: 0.1,
     tags: ["Tests"],
   },
@@ -38,6 +42,7 @@ export const templates: TaskTemplate[] = [
     description: "Simplify one area and preserve its behavior.",
     prompt:
       "Find one small area where duplicated logic or a long function makes maintenance harder. Keep the patch scoped and preserve public interfaces and behavior. Establish a baseline with the relevant tests, make the refactor, then rerun the tests. Report what was simplified and how it was checked.",
+    verifyCommand: "npm test",
     maxCostUsd: 0.1,
     tags: ["Maintenance"],
   },
@@ -56,6 +61,7 @@ export const templates: TaskTemplate[] = [
     description: "Update one package and check compatibility.",
     prompt:
       "Upgrade the dependency and target version specified in my task. If either is missing, recommend one compatible update with reasons and leave the files unchanged. Update the manifest and lockfile with the existing package manager, keep unrelated dependencies untouched, run the relevant tests, and report compatibility changes or blockers.",
+    verifyCommand: "npm test",
     maxCostUsd: 0.12,
     tags: ["Dependencies"],
   },
