@@ -45,7 +45,8 @@ Route tests use fake sessions and controllers. Database tests start a disposable
 available and use a fake runner notifier; they cover quota accounting and competing submissions from separate pools. The
 browser tests (Playwright) start a local Next dev server with a scripted in-memory backend and a test session cookie, and
 never contact an external service. They cover sign-in redirects, social sign-in wiring, project import and branch pinning,
-submission, live events, reload recovery, cancellation, Home views, browser settings and the mobile drawer.
+submission, live events, reload recovery, cancellation, Home views, sidebar scope, palette navigation and history,
+mobile navigation, and password visibility.
 
 The browser tests run from `scripts/check.sh` when Playwright's Chromium is installed:
 `pnpm --filter @nanogent/web exec playwright install chromium` (use `PLAYWRIGHT_BROWSERS_PATH` for another location).
@@ -56,8 +57,7 @@ message. Any other browser failure or test failure is fatal.
 
 `NANOGENT_WEB_TEST_MODE=1` serves seeded demo data without any service. It works only with `NODE_ENV=development`,
 `NANOGENT_ENV=test` and no `VERCEL` variable, and throws otherwise. Never set it on a deployment. The cookie
-`nanogent-test-session=signed-in` selects the seeded account (eight runs: running, queued, blocked, three verified, one
-failed verification, one cancelled; three are active, so cancel one before submitting another).
+`nanogent-test-session=signed-in` selects the seeded account with ten tasks. Three are active, so cancel one before submitting another.
 `nanogent-test-session=empty` selects a separate empty account, which the submission tests use. New runs in test mode
 advance on new event cursors, so a replay or an interrupted response can be fetched again.
 
@@ -65,21 +65,26 @@ advance on new event cursors, so a replay or an interrupted response can be fetc
 pnpm --filter @nanogent/web shots
 ```
 
-starts a test-mode dev server, blocks external requests, and writes PNGs to the ignored `apps/web/.shots/`.
-It captures sign-in, each Home view, the first-task form, Settings and the palette on desktop. It also captures Home
-and sign-in on mobile, plus the new-task and task detail screens at both sizes. Reduced motion keeps captures stable.
+The command waits for the local app and task feed, blocks external requests, and writes PNGs to the ignored
+`apps/web/.shots/`. It captures each Home view, the first-task form, Settings and the palette on desktop, with
+separate images for hovered and selected rows and cards. It also captures the mobile navigation, drawer and budget
+popover, plus the sign-in, new-task and task detail screens. A fixed clock and reduced motion keep captures stable.
 
 ## Using the interface
 
-The dark interface uses bundled Inter for text and JetBrains Mono for code and identifiers. The labelled sidebar
-links to Home, Templates and Settings, and lists tasks by status, repository or recency. Drag its edge or use the
-arrow keys on the resize handle to set its width between 240 and 320 px. Below 900 px it opens as a drawer.
+Home offers a table, board and timeline with shared filters and search. Needs you shows approvals and tasks that failed
+in the past 24 hours. An empty account can start a task with a public repository URL and an optional template.
 
-Home offers a table, board and timeline with shared filters and search. An empty account can start a task with a
-public repository URL and an optional template. The task form also opens directly from Templates.
+The sidebar lists tasks that need you, active tasks and up to five other recently finished tasks. Settings controls
+sidebar scope and grouping. Drag the sidebar edge or use the arrow keys on its resize handle to set its width
+between 240 and 320 px. The sidebar footer shows the signed-in account.
 
-Settings apply immediately and persist in the browser. Export and import use a versioned JSON file. The status bar
-shows connection state, today's budget and the default model.
+On screens below 900 px, use the bottom tabs to open Home, New task and Settings. Home shows tasks as cards. The
+hamburger opens the sidebar drawer and the header budget chip shows today's limit. On larger screens, the status
+bar shows today's budget and the default model.
+
+Settings apply immediately and persist in the browser. Export and import use a versioned JSON file. The command
+palette remembers up to three commands for the current account in the browser.
 
 - **Shortcuts:** Cmd/Ctrl+K opens the command palette. Cmd/Ctrl+B toggles the sidebar. N opens New task outside a
   text field. Cmd/Ctrl+Enter submits the task form. Cmd/Ctrl+. opens task cancellation. In the sidebar and Home
@@ -88,7 +93,7 @@ shows connection state, today's budget and the default model.
 - **Polling:** the run list refreshes every five seconds while any run is active and every thirty seconds otherwise.
   Hidden tabs stop all polling and abort outstanding requests; returning to the tab refreshes at once. Keeping polling
   quiet matters because the free Neon database sleeps only when nothing queries it.
-- **Tabs** last for the browser session. If storage is denied they fall back to memory. Grouping by day uses UTC dates.
+- **Tabs** last for the browser session. If storage is denied they fall back to memory. The timeline uses UTC dates.
 - **Task review:** Result shows the full written answer (or the summary for a code change) with a copy button. Activity
   groups each command with its output and follows new events; scroll up to read, "Jump to latest" to follow again. Changes
   shows the patch, with a split view from 1100 px, expandable context limited to what the patch contains, the first 2,000
