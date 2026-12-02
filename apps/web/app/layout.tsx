@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { SettingsProvider } from "@/lib/settings";
 import "./globals.css";
@@ -17,6 +17,7 @@ const mono = localFont({
   display: "swap",
   adjustFontFallback: false,
 });
+export const viewport: Viewport = { viewportFit: "cover" };
 export const metadata: Metadata = {
   title: "Nanogent",
   description: "Start a task. Review the change.",

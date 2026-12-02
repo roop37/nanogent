@@ -7,11 +7,7 @@ import { LoaderCircle, X } from "lucide-react";
 import { type ComponentProps, type ReactNode, useEffect } from "react";
 import { cn } from "@/lib/utils";
 export function Kbd({ children }: { children: ReactNode }) {
-  return (
-    <kbd className="rounded border border-[var(--border-strong)] px-1 py-0.5 text-xs text-muted-foreground">
-      {children}
-    </kbd>
-  );
+  return <kbd className="keycap">{children}</kbd>;
 }
 export function Separator() {
   return <hr className="border-t" />;
@@ -55,6 +51,8 @@ export function Dialog({
   description,
   children,
   className,
+  overlayClassName,
+  showClose = true,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -62,23 +60,27 @@ export function Dialog({
   description: string;
   children: ReactNode;
   className?: string;
+  overlayClassName?: string;
+  showClose?: boolean;
 }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="dialog-overlay" />
+        <DialogPrimitive.Overlay className={cn("dialog-overlay", overlayClassName)} />
         <DialogPrimitive.Content className={cn("dialog-content", className)}>
           <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">
             {description}
           </DialogPrimitive.Description>
           {children}
-          <DialogPrimitive.Close
-            aria-label="Close dialog"
-            className="absolute right-3 top-3 rounded p-1 hover:bg-accent"
-          >
-            <X size={14} />
-          </DialogPrimitive.Close>
+          {showClose && (
+            <DialogPrimitive.Close
+              aria-label="Close dialog"
+              className="absolute right-3 top-3 rounded p-1 hover:bg-accent"
+            >
+              <X size={14} />
+            </DialogPrimitive.Close>
+          )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
