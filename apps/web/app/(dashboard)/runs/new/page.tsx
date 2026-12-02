@@ -6,7 +6,7 @@ import { pageUser } from "@/lib/server/auth";
 import { projectConfig } from "@/lib/server/project-runtime";
 import { withProjectStore } from "@/lib/server/project-store";
 import { settings } from "@/lib/server/settings";
-import { templates } from "@/lib/templates";
+import "../../../task-composer.css";
 export default async function Page({
   searchParams,
 }: {
@@ -27,13 +27,13 @@ export default async function Page({
     session = await withProjectStore((store) => store.session(user.id, project, sessionId));
     if (!session) notFound();
   }
-  const template = templates.find(({ id }) => id === templateId);
   const config = settings();
   const initialProjectId = project ?? projects[0]?.id ?? "";
   return (
     <NewRun
-      key={`${session?.id ?? initialProjectId}:${template?.id ?? ""}`}
-      {...(template && { template })}
+      key={`${session?.id ?? initialProjectId}:${templateId ?? ""}`}
+      userId={user.id}
+      {...(templateId && { templateId })}
       defaultModel={config.defaultModel}
       defaultProvider={config.defaultProvider}
       maxCost={config.maxCost}

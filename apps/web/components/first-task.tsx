@@ -4,7 +4,9 @@ import { ArrowRight, GitFork } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { publicRepoUrl, repoUrlMessage } from "@/lib/repository-url";
+import { useSettings } from "@/lib/settings";
 import { type TaskTemplate, templates } from "@/lib/templates";
+import { useRuns } from "./shell";
 import { TemplateIcon } from "./template-icon";
 import { Button } from "./ui/button";
 import { useTaskSubmission } from "./use-task-submission";
@@ -13,6 +15,13 @@ export function FirstTask({ maxCost }: { maxCost: number }) {
   const [task, setTask] = useState("");
   const [template, setTemplate] = useState<TaskTemplate>();
   const prompt = useRef<HTMLTextAreaElement>(null);
+  const { settings } = useSettings();
+  const { models } = useRuns();
+  const model = models.find(
+    (option) =>
+      option.provider === settings.defaultModel?.provider &&
+      option.id === settings.defaultModel?.id,
+  );
   const { submit, pending, error } = useTaskSubmission();
 
   return (
@@ -29,7 +38,8 @@ export function FirstTask({ maxCost }: { maxCost: number }) {
           void submit({
             task,
             repoUrl,
-            maxCostUsd: Math.min(maxCost, template?.maxCostUsd ?? 0.1),
+            maxCostUsd: Math.min(maxCost, template?.maxCostUsd ?? settings.defaultCostUsd ?? 0.1),
+            ...(model && { provider: model.provider, model: model.id }),
             ...(template?.verifyCommand && { verifyCommand: template.verifyCommand }),
             ...(template?.setupCommands && { setupCommands: template.setupCommands }),
           });
@@ -57,8 +67,9 @@ export function FirstTask({ maxCost }: { maxCost: number }) {
         <div className="first-task-actions">
           <label className="first-task-repo">
             <GitFork size={15} aria-hidden />
-            <span className="sr-only">Public repository URL</span>
+            <span aria-hidden>Repository</span>
             <input
+              aria-label="Public repository URL"
               type="url"
               name="repoUrl"
               placeholder="https://github.com/owner/repository"

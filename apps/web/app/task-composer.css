@@ -1,0 +1,536 @@
+.task-composer-page .composer-scroll {
+  padding: clamp(32px, 7vh, 70px) 32px 32px;
+}
+
+.composer-width {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.composer-header {
+  margin-bottom: 24px;
+}
+.composer-header .page-title {
+  font-size: clamp(28px, 4vw, 38px);
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+}
+.composer-header p {
+  color: var(--muted);
+  margin-top: 8px;
+}
+.composer-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+  color: var(--link);
+  font-size: 13px;
+}
+.composer-back:hover {
+  color: var(--foreground);
+}
+
+.composer-surface {
+  overflow: clip;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.035),
+    0 16px 36px rgb(0 0 0 / 0.16);
+}
+.composer-prompt-label {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 16px 18px 0;
+  font-weight: 600;
+  font-size: 13px;
+}
+.composer-prompt-label span {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--link);
+  font-size: 12px;
+  font-weight: 500;
+}
+.composer-prompt {
+  display: block;
+  width: calc(100% - 20px);
+  min-height: 118px;
+  max-height: 350px;
+  margin: 5px 10px 9px;
+  padding: 8px;
+  resize: vertical;
+  background: transparent;
+  border-radius: var(--control-radius);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.composer-prompt:focus-visible {
+  outline-offset: -2px;
+}
+.composer-prompt::placeholder,
+.composer-repo input::placeholder {
+  color: var(--muted);
+}
+.composer-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--raised) 60%, var(--panel));
+}
+.composer-chip,
+.composer-repo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding-inline: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--panel);
+  font-size: 12px;
+  font-weight: 500;
+}
+.composer-chip:hover,
+.composer-chip[aria-expanded="true"] {
+  background: var(--overlay);
+}
+.composer-chip svg,
+.composer-repo svg {
+  color: var(--muted-contrast);
+  flex-shrink: 0;
+}
+.composer-chip span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.composer-static {
+  color: var(--link);
+}
+.composer-repo:focus-within {
+  outline: 2px solid var(--focus);
+}
+.composer-repo:has([aria-invalid="true"]) {
+  border-color: var(--error);
+}
+.composer-repo input {
+  width: min(240px, 100%);
+  min-width: 0;
+  min-height: inherit;
+  color: var(--foreground);
+}
+.composer-repo input:focus-visible {
+  outline: none;
+}
+.composer-model {
+  margin-left: auto;
+}
+.composer-help {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.composer-help.text-destructive {
+  color: var(--error);
+}
+
+.composer-picker {
+  width: min(310px, calc(100vw - 50px));
+}
+.composer-picker [cmdk-input] {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--control-radius);
+  padding: 8px 10px;
+  background: var(--panel);
+}
+.composer-picker [cmdk-list] {
+  max-height: min(300px, 42dvh);
+  overflow: auto;
+  margin-top: 6px;
+  overscroll-behavior: contain;
+}
+.composer-picker [cmdk-group-heading],
+.composer-picker [cmdk-empty] {
+  padding: 8px 6px 5px;
+  color: var(--muted-contrast);
+  font-size: 12px;
+}
+.composer-picker [cmdk-item] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  min-height: 43px;
+  border-radius: var(--control-radius);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.composer-picker [cmdk-item][data-selected="true"] {
+  background: var(--pressed);
+  box-shadow: inset 2px 0 var(--focus);
+}
+.composer-picker [cmdk-item] > svg,
+.composer-option-copy + svg {
+  color: var(--link);
+  flex-shrink: 0;
+}
+.composer-option-copy {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  font-size: 13px;
+}
+.composer-option-copy small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.composer-templates {
+  margin-top: 33px;
+}
+.composer-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.composer-section-heading h2 {
+  font-size: 15px;
+}
+.composer-templates-grid,
+.task-templates-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.composer-templates-grid button,
+.task-template-card {
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--surface-radius);
+  background: var(--panel);
+  text-align: left;
+}
+.composer-templates-grid button:hover,
+.task-template-card:hover,
+.task-template-card:focus-within {
+  border-color: var(--border-strong);
+  background: var(--raised);
+}
+.composer-templates-grid button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--focus) 54%, var(--border));
+  background: color-mix(in srgb, var(--selected) 75%, var(--panel));
+}
+.composer-templates-grid button > span:last-child {
+  display: grid;
+  gap: 3px;
+}
+.composer-templates-grid .template-icon,
+.task-template-card .template-icon {
+  background: var(--background);
+}
+.composer-templates-grid strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.composer-templates-grid small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.composer-advanced {
+  margin-top: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--surface-radius);
+  background: var(--panel);
+}
+.composer-advanced summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 47px;
+  padding: 0 12px;
+  border-radius: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  list-style: none;
+}
+.composer-advanced summary::-webkit-details-marker {
+  display: none;
+}
+.composer-advanced summary:hover {
+  background: var(--hover);
+}
+.composer-advanced-hint {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.composer-chevron {
+  margin-left: auto;
+  color: var(--muted);
+}
+.composer-advanced[open] .composer-chevron {
+  rotate: 180deg;
+}
+.composer-advanced-fields {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  border-top: 1px solid var(--border);
+}
+.composer-field input,
+.composer-field textarea {
+  margin-top: 5px;
+}
+.composer-field label span,
+.composer-advanced-fields small,
+.composer-model-details {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.composer-advanced-fields small {
+  display: block;
+  margin-top: 5px;
+}
+.composer-cost > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.composer-cost input {
+  width: 100%;
+  min-height: 20px;
+  accent-color: var(--focus);
+}
+.composer-cost output {
+  color: var(--link);
+  font-variant-numeric: tabular-nums;
+}
+.composer-model-details {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.composer-footer {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.composer-footer-summary {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.composer-footer-summary strong {
+  font-weight: 550;
+}
+.composer-footer-summary strong span,
+.composer-footer-summary small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.composer-shortcut .keycap {
+  border-color: rgb(255 255 255 / 0.23);
+  background: rgb(0 0 0 / 0.13);
+  color: var(--on-accent);
+}
+.composer-error {
+  margin-bottom: 10px;
+  color: var(--error);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.task-templates-page {
+  max-width: 960px;
+}
+.task-templates-page section + section {
+  margin-top: 25px;
+}
+.task-templates-page section h2 {
+  margin-bottom: 10px;
+  font-size: 15px;
+}
+.task-template-card {
+  flex-direction: column;
+  gap: 0;
+  padding: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-template-card-top {
+  display: flex;
+  justify-content: space-between;
+  min-height: 36px;
+}
+.task-template-card h3 {
+  margin-top: 10px;
+  font-size: 15px;
+}
+.task-template-card p {
+  flex-grow: 1;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.task-template-card a {
+  display: flex;
+  width: fit-content;
+  min-height: 35px;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+  color: var(--link);
+  font-size: 13px;
+}
+.task-template-card a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.task-templates-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--surface-radius);
+  color: var(--muted);
+}
+.task-templates-empty svg {
+  flex-shrink: 0;
+}
+.task-templates-page output {
+  display: block;
+  margin-top: 10px;
+  color: var(--muted);
+}
+
+.template-editor {
+  width: min(570px, calc(100vw - 32px));
+  max-height: 86dvh;
+}
+.template-editor form {
+  display: grid;
+  gap: 13px;
+  padding: 20px;
+}
+.template-editor header h2 {
+  font-size: 19px;
+}
+.template-editor header p {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.template-editor label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.template-editor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.template-editor footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.template-editor footer button:last-child {
+  margin-left: auto;
+}
+
+@media (max-width: 899px) {
+  .task-composer-page .composer-scroll {
+    padding: 24px 16px;
+  }
+  .composer-chip,
+  .composer-repo,
+  .composer-footer button,
+  .task-template-card a,
+  .task-template-card button {
+    min-height: 44px;
+  }
+  .composer-shortcut {
+    display: none;
+  }
+}
+@media (max-width: 620px) {
+  .composer-header {
+    margin-bottom: 18px;
+  }
+  .composer-prompt {
+    min-height: 92px;
+    font-size: 16px;
+  }
+  .composer-repo,
+  .composer-controls .composer-chip:not(.composer-model) {
+    flex: 1 1 min(100%, 190px);
+  }
+  .composer-repo input {
+    width: 100%;
+    font-size: 16px;
+  }
+  .composer-templates {
+    margin-top: 24px;
+  }
+  .composer-templates-grid,
+  .task-templates-grid {
+    grid-template-columns: 1fr;
+  }
+  .composer-templates-grid button {
+    min-height: 50px;
+    align-items: center;
+  }
+  .composer-advanced {
+    margin-top: 16px;
+  }
+  .composer-footer {
+    gap: 6px;
+  }
+  .composer-footer .composer-save {
+    padding: 0 9px;
+  }
+  .composer-save span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .composer-footer .composer-start {
+    padding-inline: 11px;
+  }
+  .task-templates-page .workspace-page-header {
+    flex-direction: column;
+    margin-bottom: 18px;
+  }
+}
