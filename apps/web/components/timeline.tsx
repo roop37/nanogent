@@ -179,12 +179,14 @@ export function Timeline({
   started,
   running,
   loaded,
+  autoFollow,
   notify,
 }: {
   events: RunEvent[];
   started: string;
   running: boolean;
   loaded: boolean;
+  autoFollow: boolean;
   notify: Notify;
 }) {
   const steps = useMemo(
@@ -203,15 +205,16 @@ export function Timeline({
   // biome-ignore lint/correctness/useExhaustiveDependencies: sequence triggers following after layout
   useEffect(() => {
     const node = viewport.current;
-    if (node && follow.current && (running || wasRunning.current))
+    if (node && autoFollow && follow.current && (running || wasRunning.current))
       node.scrollTop = node.scrollHeight;
     wasRunning.current = running;
-  }, [latest, running]);
+    if (node) setBehind(node.scrollHeight - node.scrollTop - node.clientHeight >= 48);
+  }, [autoFollow, latest, running]);
   return (
     <section className="activity-pane" aria-label="Activity">
       <h2 className="pane-title">
-        Activity{" "}
-        <span className="text-muted-foreground font-normal">{running ? "Live" : "Session"}</span>
+        Activity
+        {running && <span className="run-live-label">Live</span>}
       </h2>
       <div
         ref={viewport}

@@ -1,5 +1,12 @@
 "use client";
-import { ChevronDown, ChevronRight, Download, FileCode, Folder } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Download,
+  FileCode,
+  Folder,
+  GitPullRequest,
+} from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   buildFileTree,
@@ -236,10 +243,12 @@ function FileDiff({
 function Tree({
   nodes,
   files,
+  selected,
   select,
 }: {
   nodes: FileNode[];
   files: DiffFile[];
+  selected: number;
   select: (index: number) => void;
 }) {
   return (
@@ -251,6 +260,7 @@ function Tree({
             role="treeitem"
             key={fileKey(files[node.file])}
             className="file-tree-row"
+            aria-selected={selected === node.file}
             tabIndex={-1}
             onClick={() => select(node.file as number)}
           >
@@ -261,7 +271,13 @@ function Tree({
             <span className="text-destructive">−{files[node.file]?.deleted}</span>
           </button>
         ) : (
-          <Directory key={node.path} node={node} files={files} select={select} />
+          <Directory
+            key={node.path}
+            node={node}
+            files={files}
+            selected={selected}
+            select={select}
+          />
         ),
       )}
     </>
@@ -270,10 +286,12 @@ function Tree({
 function Directory({
   node,
   files,
+  selected,
   select,
 }: {
   node: FileNode;
   files: DiffFile[];
+  selected: number;
   select: (index: number) => void;
 }) {
   const [open, setOpen] = useState(true);
@@ -302,7 +320,7 @@ function Directory({
       {open && (
         // biome-ignore lint/a11y/useSemanticElements: tree groups do not have form controls
         <div role="group" className="pl-4">
-          <Tree nodes={node.children} files={files} select={select} />
+          <Tree nodes={node.children} files={files} selected={selected} select={select} />
         </div>
       )}
     </div>
@@ -317,7 +335,7 @@ export function Diff({ diff, notify }: { diff: string; notify: Notify }) {
   const [split, setSplit] = useState(false);
   const [wide, setWide] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
-  const selected = useRef(0);
+  const [selected, setSelected] = useState(0);
   const root = useRef<HTMLElement>(null);
   useEffect(() => {
     const media = matchMedia("(min-width: 1100px)");
@@ -327,9 +345,10 @@ export function Diff({ diff, notify }: { diff: string; notify: Notify }) {
     return () => media.removeEventListener("change", update);
   }, []);
   const select = (index: number) => {
-    selected.current = Math.max(0, Math.min(files.length - 1, index));
+    const next = Math.max(0, Math.min(files.length - 1, index));
+    setSelected(next);
     const header = root.current?.querySelector(
-      `#diff-file-${selected.current} button`,
+      `#diff-file-${next} button`,
     ) as HTMLButtonElement | null;
     header?.scrollIntoView({ block: "nearest" });
     header?.focus({ preventScroll: true });
@@ -350,7 +369,7 @@ export function Diff({ diff, notify }: { diff: string; notify: Notify }) {
           return;
         if (event.key === "j" || event.key === "k") {
           event.preventDefault();
-          select(selected.current + (event.key === "j" ? 1 : -1));
+          select(selected + (event.key === "j" ? 1 : -1));
         }
         if (event.key === "[" || event.key === "]") {
           event.preventDefault();
@@ -359,7 +378,10 @@ export function Diff({ diff, notify }: { diff: string; notify: Notify }) {
       }}
     >
       <div className="diff-toolbar">
-        <span className="text-xs text-muted-foreground">{files.length} changed files</span>
+        <span className="flex items-center gap-2 text-xs text-muted-foreground">
+          <GitPullRequest size={14} aria-hidden />
+          {files.length} {files.length === 1 ? "changed file" : "changed files"}
+        </span>
         <div className="ml-auto flex gap-1">
           <button type="button" aria-pressed={!split || !wide} onClick={() => setSplit(false)}>
             Unified
@@ -416,7 +438,7 @@ export function Diff({ diff, notify }: { diff: string; notify: Notify }) {
           }
         }}
       >
-        <Tree nodes={tree} files={files} select={select} />
+        <Tree nodes={tree} files={files} selected={selected} select={select} />
       </div>
       <div className="diff-files">
         {files.map((file, index) => (
@@ -426,7 +448,7 @@ export function Diff({ diff, notify }: { diff: string; notify: Notify }) {
             index={index}
             collapsed={collapsed.has(index)}
             toggle={() => {
-              selected.current = index;
+              setSelected(index);
               setCollapsed((prior) => {
                 const next = new Set(prior);
                 if (next.has(index)) next.delete(index);

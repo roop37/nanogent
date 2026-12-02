@@ -1,11 +1,25 @@
 "use client";
 import type { RunEvent } from "@nanogent/core";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import {
+  Activity,
+  ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  CircleAlert,
+  CodeXml,
+  FileDiff,
+  FileText,
+  GitFork,
+  LayoutPanelLeft,
+  MinusCircle,
+  PanelRight,
+} from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Group, type Layout, Panel, Separator } from "react-resizable-panels";
 import { visiblePolling } from "@/lib/polling";
+import { useSettings } from "@/lib/settings";
 import { costLevel, mergeEvents } from "@/lib/timeline";
 import {
   active,
@@ -13,16 +27,18 @@ import {
   duration,
   type EventPage,
   modelName,
-  money,
   providerName,
   type RunView,
+  taskCost,
 } from "@/lib/types";
 import { repoName } from "@/lib/workspace";
 import { DraftConflictReview } from "./draft-conflict-review";
+import { Segments } from "./segments";
 import { Status } from "./status";
 import { CopyButton, copyText, type Notify, TerminalBlock } from "./terminal-block";
 import { Timeline } from "./timeline";
 import { Button } from "./ui/button";
+import "@/app/task-detail.css";
 import {
   Dialog,
   Select,
@@ -42,6 +58,15 @@ const Diff = dynamic(() => import("./diff").then((module) => module.Diff), {
     </section>
   ),
 });
+
+const taskLayouts = [
+  { value: "split", label: "Split", icon: LayoutPanelLeft },
+  { value: "review", label: "Review", icon: PanelRight },
+  { value: "focus", label: "Focus", icon: Activity },
+] as const;
+type TaskLayout = (typeof taskLayouts)[number]["value"];
+type TaskArea = "activity" | "changes" | "verify";
+
 function verificationReason(run: RunView) {
   if (run.result?.verified) return "";
   if (run.result?.verify?.exitCode === 0)
@@ -173,6 +198,7 @@ export function LiveRun({
   initial: RunView;
   dispatchPending: boolean;
 }) {
+  const { settings } = useSettings();
   const [run, setRun] = useState(initial);
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -183,7 +209,10 @@ export function LiveRun({
   const [message, setMessage] = useState("");
   const [retry, setRetry] = useState(0);
   const [mobile, setMobile] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelTab, setPanelTab] = useState("verification");
+  const [area, setArea] = useState<TaskArea>("activity");
+  const [layoutOverride, setLayoutOverride] = useState<TaskLayout>();
   const [layout, setLayout] = useState<Layout>();
   const [restored, setRestored] = useState(false);
   const [showActivity, setShowActivity] = useState(false);
@@ -192,8 +221,18 @@ export function LiveRun({
   const [appliedVersion, setAppliedVersion] = useState<number>();
   const [reviewOpen, setReviewOpen] = useState(false);
   const cursor = useRef(1);
+  const focusChanges = useRef(false);
+  const focusChangesHeading = useCallback((heading: HTMLHeadingElement | null) => {
+    if (!focusChanges.current || !heading) return;
+    focusChanges.current = false;
+    heading.focus({ preventScroll: true });
+  }, []);
   const dismiss = useCallback(() => setMessage(""), []);
   const id = initial.spec.id;
+  const instructions = run.spec.task.trim();
+  const heading = instructions.split("\n", 1)[0] ?? "";
+  const showInstructions = instructions.includes("\n") || heading.length > 120;
+  const taskLayout = layoutOverride ?? settings.taskLayout;
   const running = active(run.state);
   const verification = events.findLast((event) => event.type === "verify.result");
   const verified =
@@ -215,13 +254,15 @@ export function LiveRun({
   const checkFailed =
     (run.result?.verify != null && run.result.verify.exitCode !== 0) ||
     (verification?.type === "verify.result" && verification.data.exitCode !== 0);
-  const unverifiedLabel = checkFailed
-    ? "Verification failed"
-    : !run.spec.verifyCommand
-      ? "No verification configured"
-      : running
-        ? "Verification pending"
-        : "Not verified";
+  const checkLabel = verified
+    ? "Check passed"
+    : checkFailed
+      ? "Verification failed"
+      : !run.spec.verifyCommand
+        ? "No verification configured"
+        : running
+          ? "Verification pending"
+          : "Not verified";
   const cost = costLevel(run.progress.costUsd, run.spec.limits.maxCostUsd);
   useEffect(() => {
     const online = () => setRetry((value) => value + 1);
@@ -264,10 +305,27 @@ export function LiveRun({
     }, 1000);
     return () => clearInterval(timer);
   }, [running]);
+  const cancel = useCallback(async () => {
+    setConfirm(false);
+    setCanceling(true);
+    try {
+      const response = await fetch(`/api/runs/${id}/cancel`, { method: "POST" });
+      if (!response.ok) throw new Error();
+      setRun((prior) => ({ ...prior, cancelRequested: true }));
+      setMessage("Cancellation requested");
+      setRetry((n) => n + 1);
+    } catch {
+      setMessage("Could not cancel the task. Try again.");
+    } finally {
+      setCanceling(false);
+    }
+  }, [id]);
+  const requestCancel = useCallback(() => {
+    if (!running || canceling || run.cancelRequested) return;
+    if (settings.confirmCancel) setConfirm(true);
+    else void cancel();
+  }, [running, canceling, run.cancelRequested, settings.confirmCancel, cancel]);
   useEffect(() => {
-    const open = () => {
-      if (running && !canceling && !run.cancelRequested) setConfirm(true);
-    };
     const key = (event: KeyboardEvent) => {
       if (
         (event.metaKey || event.ctrlKey) &&
@@ -275,16 +333,16 @@ export function LiveRun({
         !document.querySelector('[role="dialog"]')
       ) {
         event.preventDefault();
-        open();
+        requestCancel();
       }
     };
     window.addEventListener("keydown", key);
-    window.addEventListener("nanogent-cancel", open);
+    window.addEventListener("nanogent-cancel", requestCancel);
     return () => {
       window.removeEventListener("keydown", key);
-      window.removeEventListener("nanogent-cancel", open);
+      window.removeEventListener("nanogent-cancel", requestCancel);
     };
-  }, [running, canceling, run.cancelRequested]);
+  }, [requestCancel]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: retry explicitly restarts the poller
   useEffect(() => {
     async function get(path: string, signal: AbortSignal) {
@@ -321,34 +379,22 @@ export function LiveRun({
       },
     );
   }, [id, retry]);
-  async function cancel() {
-    setConfirm(false);
-    setCanceling(true);
-    try {
-      const response = await fetch(`/api/runs/${id}/cancel`, { method: "POST" });
-      if (!response.ok) throw new Error();
-      setRun((prior) => ({ ...prior, cancelRequested: true }));
-      setMessage("Cancellation requested");
-      setRetry((n) => n + 1);
-    } catch {
-      setMessage("Could not cancel the task. Try again.");
-    } finally {
-      setCanceling(false);
-    }
-  }
   const activity = (
     <Timeline
       events={events}
       started={run.createdAt}
       running={running}
       loaded={loaded}
+      autoFollow={settings.autoFollow}
       notify={setMessage}
     />
   );
   const changes = (
     <section className="changes-pane" aria-label="Changes">
       <div className="pane-title">
-        <h2>Changes</h2>
+        <h2 ref={focusChangesHeading} tabIndex={-1}>
+          Changes
+        </h2>
         {draftHref &&
           run.state === "completed" &&
           run.result?.diff &&
@@ -431,114 +477,151 @@ export function LiveRun({
         <Diff diff={patch} notify={setMessage} />
       ) : (
         <div className="pane-empty">
-          <FileEmpty />
+          <FileDiff size={24} aria-hidden />
           <p>{running ? "Changes will appear when the task finishes." : "No changes recorded."}</p>
-          <p className="text-xs">
-            {running
-              ? "Activity is available live as commands finish."
-              : "You can review the session in Activity."}
-          </p>
         </div>
       )}
     </section>
   );
   const verify = <Verification run={run} events={events} notify={setMessage} />;
+  function openChanges() {
+    focusChanges.current = true;
+    if (mobile) setArea("changes");
+    else setLayoutOverride("review");
+  }
+
+  const checkIcon = verified ? (
+    <CheckCircle2 className="text-success" size={16} aria-hidden />
+  ) : checkFailed ? (
+    <CircleAlert className="text-destructive" size={16} aria-hidden />
+  ) : (
+    <MinusCircle size={16} aria-hidden />
+  );
+
   return (
-    <div className="run-workspace">
+    <div className="run-workspace" data-layout={taskLayout}>
       <header className="run-header">
-        <div className="run-breadcrumb">
-          <Link
-            href={
-              run.sessionId && run.projectId
-                ? `/projects/${run.projectId}/sessions/${run.sessionId}`
-                : run.projectId
-                  ? `/projects/${run.projectId}`
-                  : "/"
-            }
-            title={run.sessionId ? "Back to session" : run.projectId ? "Back to project" : "Home"}
-            prefetch={false}
-          >
-            {repoName(run)}
-          </Link>
-          <span aria-hidden="true">›</span>
-          <h1 title={run.spec.task}>{run.spec.task.split("\n")[0]}</h1>
-        </div>
-        <div className="run-header-controls">
-          {(run.state !== "completed" || !verified) && (
-            <span aria-live="polite" aria-atomic="true">
-              <Status state={run.state} />
-            </span>
-          )}
-          <span
-            className={`verification-badge ${verified ? "text-success" : "text-muted-foreground"}`}
-            title={verified ? "The check passed." : reason}
-            aria-live="polite"
-          >
-            {verified ? <Status state="completed" verified /> : unverifiedLabel}
-          </span>
-          <span className="run-id" title={id}>
-            {id.slice(-8)}
-          </span>
-          <CopyButton text={id} label="Copy task ID" notify={setMessage} />
-          {running && (
-            <Button
-              className="cancel-run"
-              variant="outline"
-              disabled={canceling || run.cancelRequested}
-              title="Cancel task (⌘ / Ctrl .)"
-              onClick={() => setConfirm(true)}
+        <div className="run-header-top">
+          <div className="run-breadcrumb">
+            <Link
+              href={
+                run.sessionId && run.projectId
+                  ? `/projects/${run.projectId}/sessions/${run.sessionId}`
+                  : run.projectId
+                    ? `/projects/${run.projectId}`
+                    : "/"
+              }
+              title={run.sessionId ? "Back to session" : run.projectId ? "Back to project" : "Home"}
+              prefetch={false}
             >
-              {canceling || run.cancelRequested ? "Cancellation requested" : "Cancel task"}
-            </Button>
-          )}
-        </div>
-        {!verified && run.spec.verifyCommand && !running && !checkFailed && (
-          <p className="verification-reason">{reason}</p>
-        )}
-      </header>
-      <dl className="run-metrics">
-        <div>
-          <dt>Elapsed</dt>
-          <dd>{duration(run, clock)}</dd>
-        </div>
-        <div>
-          <dt>Turns</dt>
-          <dd>{run.progress.turns}</dd>
-        </div>
-        <div>
-          <dt>Tools</dt>
-          <dd>{run.progress.toolCalls}</dd>
-        </div>
-        <div className="cost-metric">
-          <dt>Cost</dt>
-          <dd>
-            {money(run.progress.costUsd)}{" "}
-            <span className="text-muted-foreground">/ {money(run.spec.limits.maxCostUsd)}</span>
-          </dd>
-          <div
-            className={`cost-track ${cost.tone}`}
-            role="progressbar"
-            aria-label="Cost limit used"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(cost.percent)}
-          >
-            <span style={{ width: `${cost.percent}%` }} />
+              <GitFork size={14} aria-hidden />
+              <span>{repoName(run)}</span>
+            </Link>
+          </div>
+          <div className="run-header-controls">
+            {showDetails && !mobile && (
+              <Segments
+                label="Task layout"
+                value={taskLayout}
+                onChange={setLayoutOverride}
+                options={taskLayouts}
+              />
+            )}
+            <span className="run-id" title={id}>
+              {id.slice(-8)}
+            </span>
+            <CopyButton text={id} label="Copy task ID" notify={setMessage} />
+            {running && (
+              <Button
+                className="cancel-run"
+                variant="outline"
+                size="sm"
+                disabled={canceling || run.cancelRequested}
+                title="Cancel task (⌘ / Ctrl .)"
+                onClick={requestCancel}
+              >
+                {canceling || run.cancelRequested ? "Cancellation requested" : "Cancel task"}
+              </Button>
+            )}
           </div>
         </div>
-        <div title={run.spec.model}>
-          <dt>Model</dt>
-          <dd>
-            {modelName(run.spec.model)}
-            {run.spec.provider &&
-              run.spec.provider !== "anthropic" &&
-              ` · ${providerName[run.spec.provider]}`}
-          </dd>
+        <h1 className="run-heading" data-long={showInstructions}>
+          {heading}
+        </h1>
+        {showInstructions && (
+          <details className="run-description">
+            <summary>Task instructions</summary>
+            <p>{instructions}</p>
+          </details>
+        )}
+        <div className="run-header-meta">
+          <div className="run-header-state">
+            {(run.state !== "completed" || !verified) && (
+              <span aria-live="polite" aria-atomic="true">
+                <Status state={run.state} />
+              </span>
+            )}
+            <span
+              className={`verification-badge ${verified ? "text-success" : "text-muted-foreground"}`}
+              title={verified ? "The check passed." : reason}
+              aria-live="polite"
+            >
+              {verified && run.state === "completed" ? (
+                <Status state="completed" verified />
+              ) : (
+                checkLabel
+              )}
+            </span>
+          </div>
+          <dl className="run-metrics">
+            <div>
+              <dt>Elapsed</dt>
+              <dd>{duration(run, clock)}</dd>
+            </div>
+            <div title={run.spec.model}>
+              <dt>Model</dt>
+              <dd>
+                {modelName(run.spec.model)}
+                {run.spec.provider &&
+                  run.spec.provider !== "anthropic" &&
+                  ` · ${providerName[run.spec.provider]}`}
+              </dd>
+            </div>
+            <div className="cost-metric">
+              <dt>Cost</dt>
+              <dd>
+                {taskCost(run.progress.costUsd)}{" "}
+                <span className="text-muted-foreground">
+                  / {taskCost(run.spec.limits.maxCostUsd)}
+                </span>
+              </dd>
+              <dd className="cost-meter">
+                <div
+                  className={`cost-track ${cost.tone}`}
+                  role="progressbar"
+                  aria-label="Cost limit used"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(cost.percent)}
+                >
+                  <span style={{ width: `${cost.percent}%` }} />
+                </div>
+              </dd>
+            </div>
+            <div className="run-count-metric">
+              <dt>Turns</dt>
+              <dd>{run.progress.turns}</dd>
+            </div>
+            <div className="run-count-metric">
+              <dt>Tools</dt>
+              <dd>{run.progress.toolCalls}</dd>
+            </div>
+          </dl>
         </div>
-      </dl>
+      </header>
       {dispatchPending && run.state === "queued" && (
         <output className="run-notice">
-          Task saved. Waiting for the taskner to confirm its start. Its budget remains reserved.
+          Task saved. Waiting for the runner to confirm its start. Its budget remains reserved.
         </output>
       )}
       {error && (
@@ -549,45 +632,89 @@ export function LiveRun({
           </button>
         </div>
       )}
-      {!running && !run.result && (
-        <p className="run-notice">
-          This task ended without a result. No verification or diff was recorded.
-        </p>
-      )}
-      {summary?.trim() && (!writtenResult || !showActivity) && (
-        <section
-          className={`run-result ${writtenResult ? "run-result-primary" : ""}`}
-          aria-label="Result"
-        >
-          <div className="pane-title">
-            <h2>Result</h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void copyText(summary, setMessage, "Copied result")}
-            >
-              Copy result
-            </Button>
-          </div>
-          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to scroll long results. */}
-          <section className="run-result-text" tabIndex={0} aria-label="Result text">
-            {summary}
+      {!running &&
+        (summary?.trim() || !run.result || run.result.failureReason) &&
+        (!writtenResult || !showActivity) && (
+          <section
+            className={`run-result ${writtenResult ? "run-result-primary" : ""}`}
+            aria-label="Result"
+          >
+            <div className="run-result-bar">
+              <h2>
+                {run.state === "failed" ? (
+                  <CircleAlert size={18} className="text-destructive" aria-hidden />
+                ) : verified ? (
+                  <CheckCircle2 size={18} className="text-success" aria-hidden />
+                ) : (
+                  <FileText size={18} className="text-muted-foreground" aria-hidden />
+                )}
+                Result
+              </h2>
+              {summary?.trim() && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void copyText(summary, setMessage, "Copied result")}
+                >
+                  Copy result
+                </Button>
+              )}
+            </div>
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to scroll long results. */}
+            <section className="run-result-text" tabIndex={0} aria-label="Result text">
+              {summary?.trim() ||
+                run.result?.failureReason ||
+                "This task ended without a recorded result."}
+              {summary?.trim() && run.result?.failureReason && (
+                <p className="run-result-failure">{run.result.failureReason}</p>
+              )}
+              {!verified &&
+                run.spec.verifyCommand &&
+                !checkFailed &&
+                reason &&
+                reason !== run.result?.failureReason && (
+                  <p className="run-result-failure">{reason}</p>
+                )}
+            </section>
+            {(writtenResult ||
+              (patch && (mobile ? area !== "changes" : taskLayout !== "review"))) && (
+              <div className="run-result-navigation">
+                {writtenResult ? (
+                  <Button variant="quiet" size="sm" onClick={() => setShowActivity(true)}>
+                    View activity <ArrowRight aria-hidden />
+                  </Button>
+                ) : (
+                  <Button variant="quiet" size="sm" onClick={openChanges}>
+                    Review changes <ArrowRight aria-hidden />
+                  </Button>
+                )}
+              </div>
+            )}
           </section>
-        </section>
-      )}
-      {writtenResult && (
+        )}
+      {writtenResult && showActivity && (
         <div className="run-result-navigation">
-          <Button variant="outline" size="sm" onClick={() => setShowActivity(!showActivity)}>
-            {showActivity ? "Back to result" : "View activity"}
+          <Button variant="outline" size="sm" onClick={() => setShowActivity(false)}>
+            Back to result
           </Button>
         </div>
       )}
       {showDetails && mobile && (
-        <Tabs defaultValue="activity" className="mobile-run-tabs">
+        <Tabs
+          value={area}
+          onValueChange={(value) => setArea(value as TaskArea)}
+          className="mobile-run-tabs"
+        >
           <TabsList aria-label="Task areas">
-            <TabsTrigger value="activity">Activity</TabsTrigger>
-            <TabsTrigger value="changes">Changes</TabsTrigger>
-            <TabsTrigger value="verify">Verify</TabsTrigger>
+            <TabsTrigger value="activity">
+              <Activity size={15} aria-hidden /> Activity
+            </TabsTrigger>
+            <TabsTrigger value="changes">
+              <FileDiff size={15} aria-hidden /> Changes
+            </TabsTrigger>
+            <TabsTrigger value="verify">
+              <CheckCircle2 size={15} aria-hidden /> Verify
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="activity">{activity}</TabsContent>
           <TabsContent value="changes">{changes}</TabsContent>
@@ -603,54 +730,60 @@ export function LiveRun({
       {showDetails && !mobile && (
         <>
           <div className="run-panes">
-            <Group
-              key={restored ? "restored" : "initial"}
-              defaultLayout={patch ? layout : undefined}
-              orientation="horizontal"
-              onLayoutChanged={(value) => {
-                if (!restored || !patch) return;
-                try {
-                  localStorage.setItem("nanogent-run-panes", JSON.stringify(value));
-                } catch {
-                  /* Resizing still works without storage. */
-                }
-              }}
-            >
-              <Panel id="activity" minSize="20%" defaultSize="45%">
-                {activity}
-              </Panel>
-              {patch && (
-                <>
-                  <Separator className="pane-separator" aria-label="Resize activity and changes" />
-                  <Panel id="changes" minSize="20%" defaultSize="55%">
-                    {changes}
-                  </Panel>
-                </>
-              )}
-            </Group>
+            {taskLayout === "review" ? (
+              changes
+            ) : taskLayout === "focus" || !patch ? (
+              activity
+            ) : (
+              <Group
+                key={restored ? "restored" : "initial"}
+                defaultLayout={layout}
+                orientation="horizontal"
+                onLayoutChanged={(value) => {
+                  if (!restored) return;
+                  setLayout(value);
+                  try {
+                    localStorage.setItem("nanogent-run-panes", JSON.stringify(value));
+                  } catch {
+                    /* Resizing still works without storage. */
+                  }
+                }}
+              >
+                <Panel id="activity" minSize="20%" defaultSize="40%">
+                  {activity}
+                </Panel>
+                <Separator className="pane-separator" aria-label="Resize activity and changes" />
+                <Panel id="changes" minSize="20%" defaultSize="60%">
+                  {changes}
+                </Panel>
+              </Group>
+            )}
           </div>
           <Tabs
-            defaultValue="verification"
-            onValueChange={() => setPanelOpen(true)}
+            value={panelTab}
+            onValueChange={(value) => {
+              setPanelTab(value);
+              setPanelOpen(true);
+            }}
             className={`run-bottom-panel ${panelOpen ? "is-open" : ""}`}
           >
             <div className="panel-heading">
               <TabsList aria-label="Task panel">
                 <TabsTrigger value="verification" onClick={() => setPanelOpen(true)}>
-                  Verification
+                  {checkIcon} {checkLabel}
                 </TabsTrigger>
                 <TabsTrigger value="events" onClick={() => setPanelOpen(true)}>
-                  Events
+                  <CodeXml size={15} aria-hidden /> Events
                 </TabsTrigger>
               </TabsList>
               <button
                 type="button"
-                className="ml-auto px-3"
+                className="run-panel-toggle"
                 aria-label={panelOpen ? "Collapse panel" : "Expand panel"}
                 aria-expanded={panelOpen}
                 onClick={() => setPanelOpen(!panelOpen)}
               >
-                {panelOpen ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+                <ChevronDown size={16} aria-hidden />
               </button>
             </div>
             {panelOpen && (
@@ -685,12 +818,5 @@ export function LiveRun({
       </Dialog>
       <Toast message={message} dismiss={dismiss} />
     </div>
-  );
-}
-function FileEmpty() {
-  return (
-    <span className="text-2xl font-mono text-muted-foreground" aria-hidden="true">
-      ±
-    </span>
   );
 }
