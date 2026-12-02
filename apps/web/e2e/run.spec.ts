@@ -48,6 +48,7 @@ test("signed-in submission streams events, survives reload, and shows a verified
   });
   await page.goto("/runs/new");
   await expect(page.locator(".workspace")).toHaveAttribute("data-ready", "true");
+  await expect(page.getByLabel("Public repository URL")).toHaveCount(1);
   await page.getByLabel("Public repository URL").fill("https://github.com/example/calc");
   await page.getByLabel("Task", { exact: true }).fill("Fix the addition function");
   await page.getByRole("button", { name: "Model: Haiku 5.5" }).click();

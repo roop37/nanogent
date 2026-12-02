@@ -386,6 +386,7 @@ test("an empty account can start a task from a template", async ({ page, context
   await expect(prompt).toHaveValue(templates[0]?.prompt ?? "");
 
   const repository = page.getByLabel("Public repository URL");
+  await expect(repository).toHaveCount(1);
   await repository.fill("https://example.com/private/repository");
   expect(
     await repository.evaluate((element: HTMLInputElement) => element.validity.customError),
