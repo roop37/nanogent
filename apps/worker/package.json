@@ -24,7 +24,7 @@
     "@nanogent/brain": "workspace:*",
     "@nanogent/harness": "workspace:*",
     "@anthropic-ai/sdk": "1.14.0",
-    "zod": "4.3.6"
+    "zod": "4.6.7"
   },
   "bin": {
     "nanogent-runner": "./dist/main.js"
