@@ -19,9 +19,9 @@
     "db:migrate": "bash scripts/db-migrate.sh"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.4.6",
+    "@biomejs/biome": "2.6.10",
     "@types/node": "24.12.0",
-    "turbo": "2.8.17",
+    "turbo": "2.11.13",
     "typescript": "5.9.3",
     "vitest": "4.0.18"
   }
