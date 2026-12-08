@@ -22,8 +22,8 @@
     "@nanogent/sandbox": "workspace:*",
     "@nanogent/store": "workspace:*",
     "@nanogent/controller": "workspace:*",
-    "@anthropic-ai/sdk": "1.14.0",
-    "zod": "4.3.6",
+    "@anthropic-ai/sdk": "1.17.0",
+    "zod": "4.6.7",
     "@nanogent/evals": "workspace:*"
   },
   "bin": {
