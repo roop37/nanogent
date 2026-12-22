@@ -23,6 +23,6 @@
     "@nanogent/core": "workspace:*",
     "@nanogent/harness": "workspace:*",
     "@nanogent/store": "workspace:*",
-    "zod": "4.3.6"
+    "zod": "4.6.7"
   }
 }
